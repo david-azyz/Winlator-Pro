@@ -166,11 +166,81 @@ done
 log "   DirectX cabs extracted: $DXN"
 rm -rf "$P/drive_c/dxtmp"
 
-# .NET: Wine Mono, installed in the prefix (the real .NET Framework 4.8
-# does not run under Box64 on the phone). Programs for .NET 2.0-4.8 use it.
+# .NET, two runtimes side by side:
+#  - Wine Mono: the default for every program (GELTH and others work with it)
+#  - Microsoft .NET Framework 4.8: only for the programs listed in NET48_APPS
+#    (INSITE: its obfuscated assemblies crash Wine Mono), through Wine's
+#    per-application DLL overrides (AppDefaults\<exe>\DllOverrides mscoree).
+NET48_APPS="Insite.exe UpdateService.exe"
 wexec wine_mono 600 msiexec /i "$K\\wine-mono.msi" /qn
 NETOK=0; [ -d "$P/drive_c/windows/mono/mono-2.0" ] && NETOK=1
 log "Wine Mono installed: $NETOK"
+
+# Wine Mono registers itself as .NET 4.x; hide that from the .NET 4.8
+# installer (it would think 4.8 is already there). If .NET 4.8 fails, the
+# Wine Mono keys are put back.
+"$W" reg export 'HKLM\Software\Microsoft\NET Framework Setup\NDP' 'C:\ndp_mono.reg' /y >>"$LOG" 2>&1
+"$W" reg delete 'HKLM\Software\Microsoft\NET Framework Setup\NDP\v4' /f >>"$LOG" 2>&1
+"$W" reg delete 'HKLM\Software\Wow6432Node\Microsoft\NET Framework Setup\NDP\v4' /f >>"$LOG" 2>&1
+wexec winver_win7_net 300 winecfg -v win7
+reg add 'HKCU\Software\Wine\DllOverrides' /v mscoree /t REG_SZ /d native,builtin /f
+wexec dotnet48 2400 "$K\\ndp48.exe" /q /norestart
+NET48=0
+[ -f "$P/drive_c/windows/Microsoft.NET/Framework/v4.0.30319/clr.dll" ] && \
+[ -f "$P/drive_c/windows/Microsoft.NET/Framework64/v4.0.30319/clr.dll" ] && NET48=1
+log ".NET 4.8 files installed: $NET48"
+"$W" reg query 'HKLM\Software\Microsoft\NET Framework Setup\NDP\v4\Full' /v Release 2>&1 | tee -a "$LOG"
+
+# The installer leaves Wine's builtin mscoree.dll in system32/syswow64 (that
+# broke pro-4): take Microsoft's mscoree.dll out of the installer package.
+pe_name() { strings -el "$1" 2>/dev/null | grep -A1 -m1 -x OriginalFilename | tail -1; }
+if [ "$NET48" = 1 ]; then
+  X=/tmp/ndpx; rm -rf "$X"; mkdir -p "$X/top"
+  cabextract -q -d "$X/top" "$KD/ndp48.exe" >>"$LOG" 2>&1 || true
+  for c in $(find "$X/top" -type f \( -iname '*.cab' -o -iname '*.mzz' \)); do
+    mkdir -p "$X/cab"; cabextract -q -d "$X/cab" "$c" >>"$LOG" 2>&1 || true
+  done
+  for m in $(find "$X/top" -type f -iname '*.msi'); do
+    d="$X/msi_$(basename "$m" .msi)"; mkdir -p "$d"
+    (cd "$(dirname "$m")" && msiextract -C "$d" "$m" >>"$LOG" 2>&1) || true
+  done
+  log "   ndp48 unpacked: $(find "$X" -type f | wc -l) files"
+  best64=""; best32=""
+  while IFS= read -r f; do
+    bn=$(basename "$f" | tr A-Z a-z)
+    if [ "$(pe_name "$f" | tr A-Z a-z)" != "mscoree.dll" ] && ! echo "$bn" | grep -qE '(^|_)mscoree([._]dll|$)'; then continue; fi
+    log "   candidate: ${f#$X/} ($(file -b "$f" | cut -c1-40), $(stat -c%s "$f") bytes, name=$(pe_name "$f"))"
+    case "$(file -b "$f")" in
+      PE32+*) [ -z "$best64" ] || [ "$(stat -c%s "$f")" -gt "$(stat -c%s "$best64")" ] && best64="$f" ;;
+      PE32*)  [ -z "$best32" ] || [ "$(stat -c%s "$f")" -gt "$(stat -c%s "$best32")" ] && best32="$f" ;;
+    esac
+  done < <(find "$X" -type f -size +100k)
+  log "   mscoree x64: ${best64#$X/}"
+  log "   mscoree x86: ${best32#$X/}"
+  if [ -n "$best64" ] && [ -n "$best32" ]; then
+    cp "$best64" "$P/drive_c/windows/system32/mscoree.dll"
+    cp "$best32" "$P/drive_c/windows/syswow64/mscoree.dll"
+    file "$P/drive_c/windows/system32/mscoree.dll" "$P/drive_c/windows/syswow64/mscoree.dll" | tee -a "$LOG"
+  else
+    NET48=0; log "   Microsoft mscoree.dll not found: .NET 4.8 disabled"
+  fi
+  rm -rf "$X"
+fi
+
+# Explicit choice per program, independent of Wine's default load order:
+# Wine Mono (builtin mscoree) for every program, Microsoft .NET 4.8 (native
+# mscoree) only for the programs in NET48_APPS.
+reg add 'HKCU\Software\Wine\DllOverrides' /v mscoree /t REG_SZ /d builtin /f
+if [ "$NET48" = 1 ]; then
+  for a in $NET48_APPS; do
+    reg add "HKCU\\Software\\Wine\\AppDefaults\\$a\\DllOverrides" /v mscoree /t REG_SZ /d native /f
+  done
+  log ".NET 4.8 enabled for: $NET48_APPS"
+else
+  "$W" reg import 'C:\ndp_mono.reg' >>"$LOG" 2>&1
+  log ".NET 4.8 NOT available: Wine Mono only"
+fi
+rm -f "$P/drive_c/ndp_mono.reg"
 
 # Windows 10: the most compatible choice for current installers
 # (Windows version can be changed per container in Winlator settings)
@@ -191,21 +261,34 @@ ls -la "$P/dosdevices" "$P/drive_c/users" | tee -a "$LOG"
 du -sh "$P"/drive_c/windows/* 2>/dev/null | sort -h | tail -8 | tee -a "$LOG"
 [ "$NETOK" = 1 ] || { log "FATAL: Wine Mono not installed"; exit 2; }
 
-# .NET smoke test: a WinForms program (like GELTH) must start and show a window
+# .NET smoke tests: a WinForms program (like GELTH) must start with Wine
+# Mono, and the same program named Insite.exe must start with .NET 4.8.
 if command -v mcs >/dev/null; then
   cat > /tmp/nettest.cs <<'CS'
 using System; using System.IO; using System.Windows.Forms;
 class T { [STAThread] static void Main() {
   var f = new Form(); f.Text = "teste"; var t = new Timer(); t.Interval = 3000;
-  t.Tick += (s, e) => { File.WriteAllText(@"C:\nettest_ok.txt", "OK " + Environment.Version); Application.Exit(); };
+  t.Tick += (s, e) => {
+    string rt = Type.GetType("Mono.Runtime") != null ? "WineMono" : "MicrosoftNET";
+    File.WriteAllText(@"C:\nettest_ok.txt", "OK " + rt + " " + Environment.Version); Application.Exit(); };
   f.Load += (s, e) => t.Start(); Application.Run(f); } }
 CS
-  mcs -nologo -target:winexe -r:System.Windows.Forms.dll -out:"$P/drive_c/nettest.exe" /tmp/nettest.cs
-  timeout 300 "$W" 'C:\nettest.exe' >>"$LOG" 2>&1
+  mkdir -p "$P/drive_c/nettest"
+  mcs -nologo -target:winexe -r:System.Windows.Forms.dll -out:"$P/drive_c/nettest/nettest.exe" /tmp/nettest.cs
+  cp "$P/drive_c/nettest/nettest.exe" "$P/drive_c/nettest/Insite.exe"
+  timeout 300 "$W" 'C:\nettest\nettest.exe' >>"$LOG" 2>&1
   timeout 60 "$WS" -w || "$WS" -k
-  log "   .NET WinForms test: $(cat "$P/drive_c/nettest_ok.txt" 2>/dev/null || echo FAILED)"
-  [ -f "$P/drive_c/nettest_ok.txt" ] || { log "FATAL: .NET program did not run"; exit 3; }
-  rm -f "$P/drive_c/nettest.exe" "$P/drive_c/nettest_ok.txt"
+  R1=$(cat "$P/drive_c/nettest_ok.txt" 2>/dev/null || echo FAILED); rm -f "$P/drive_c/nettest_ok.txt"
+  log "   .NET test (normal program): $R1"
+  case "$R1" in "OK WineMono"*) ;; *) log "FATAL: Wine Mono program did not run"; exit 3;; esac
+  if [ "$NET48" = 1 ]; then
+    timeout 600 "$W" 'C:\nettest\Insite.exe' >>"$LOG" 2>&1
+    timeout 60 "$WS" -w || "$WS" -k
+    R2=$(cat "$P/drive_c/nettest_ok.txt" 2>/dev/null || echo FAILED); rm -f "$P/drive_c/nettest_ok.txt"
+    log "   .NET test (Insite.exe): $R2"
+    case "$R2" in "OK MicrosoftNET"*) ;; *) log "FATAL: .NET 4.8 program did not run"; exit 4;; esac
+  fi
+  rm -rf "$P/drive_c/nettest"
 fi
 
 rm -rf "$KD"

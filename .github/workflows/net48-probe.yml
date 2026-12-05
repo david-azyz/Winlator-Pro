@@ -1,0 +1,66 @@
+name: NET48 probe
+
+on:
+  push:
+    branches: [ net48 ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Uses the Android SDK preinstalled on the GitHub runner.
+      - name: Install NDK and CMake
+        run: |
+          SDKMANAGER=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
+          echo "Using $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0" "ndk;24.0.8215888" "cmake;3.22.1" > sdk-install.log 2>&1 || { tail -n 50 sdk-install.log; exit 1; }
+          tail -n 5 sdk-install.log
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      # Winlator Pro uses the package pro.winlator (same length as com.winlator),
+      # so the data path inside the prebuilt rootfs/components is rewritten.
+      - name: Repackage assets for pro.winlator
+        run: |
+          sudo apt-get install -y zstd > /dev/null
+          python3 tools/ci/repackage_assets.py app/src/main/assets
+
+      # USB bridge for Windows drivers: wineusb.sys built from the same Wine
+      # version, patched to receive the USB devices from the app.
+      - name: Build wineusb (USB bridge)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src debian:bookworm bash tools/usbbridge/build_wineusb.sh /src/out-usb
+          python3 tools/usbbridge/add_to_rootfs_patches.py app/src/main/assets out-usb
+
+      # Windows requirements: the official Microsoft VC++ 2005-2022 and DirectX
+      # (June 2010) installers and Wine Mono (.NET) run with the rootfs Wine
+      # (x86_64, native on the runner) and are baked into the container
+      # pattern, so every new container already has them installed.
+      - name: Pre-install Windows 8 requirements
+        run: |
+          sudo apt-get install -y xvfb cabextract msitools mono-mcs libmono-system-windows-forms4.0-cil > /dev/null
+          tools/win8kit/download.sh /tmp/win8kit
+          tools/win8kit/build_prefix.sh app/src/main/assets /tmp/win8kit
+
+      - name: Win8Kit log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: win8kit-log
+          path: win8kit-build.log
+          if-no-files-found: ignore
+

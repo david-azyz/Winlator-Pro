@@ -18,6 +18,19 @@ mkdir -p $R/home/xuser
 tar --zstd -xf "$A/container_pattern.tzst" -C $R/home/xuser
 P=$R/home/xuser/.wine
 
+# Same as ContainerManager.copyCommonDlls on the device
+python3 - "$R" "$P" "$A/common_dlls.json" <<'PY'
+import json, shutil, sys, os
+R, P, j = sys.argv[1:4]
+d = json.load(open(j))
+for src, dst in (("x86_64-windows", "system32"), ("i386-windows", "syswow64")):
+    n = 0
+    for name in d[dst]:
+        s = os.path.join(R, "opt/wine/lib/wine", src, name)
+        if os.path.isfile(s):
+            shutil.copy2(s, os.path.join(P, "drive_c/windows", dst, name)); n += 1
+    print("[win8kit] common dlls", dst, n)
+PY
 # Z: maps to the rootfs, not to /, so installers must be inside the prefix
 KD="$P/drive_c/win8kit_tmp"; mkdir -p "$KD"; cp "$K"/*.exe "$KD"/
 K='C:\win8kit_tmp'
@@ -95,6 +108,23 @@ du -sh "$P" | tee -a "$LOG"
 [ "$NETOK" = 1 ] || { log "FATAL: .NET 4.8 not installed"; exit 2; }
 
 rm -rf "$KD"
+# Drop common dlls still identical to Wine's builtin ones: the device copies
+# them again; keep only files that the installers replaced (native).
+python3 - "$R" "$P" "$A/common_dlls.json" <<'PY' | tee -a "$LOG"
+import json, filecmp, sys, os
+R, P, j = sys.argv[1:4]
+d = json.load(open(j))
+for src, dst in (("x86_64-windows", "system32"), ("i386-windows", "syswow64")):
+    kept = []
+    for name in d[dst]:
+        s = os.path.join(R, "opt/wine/lib/wine", src, name)
+        f = os.path.join(P, "drive_c/windows", dst, name)
+        if os.path.isfile(f) and os.path.isfile(s) and filecmp.cmp(s, f, shallow=False):
+            os.remove(f)
+        elif os.path.isfile(f):
+            kept.append(name)
+    print("[win8kit] native dlls kept in", dst, len(kept), " ".join(kept))
+PY
 # repack container pattern
 rm -rf "$P/drive_c/windows/temp/"* "$P/drive_c/users/xuser/AppData/Local/Temp/"* 2>/dev/null
 ( cd $R/home/xuser && tar -cf - .wine | zstd -19 -T0 -q -o "$A/container_pattern.tzst.new" -f )

@@ -34,10 +34,18 @@ wexec() { # name timeout cmd...
 }
 reg() { "$W" reg "$@" >>"$LOG" 2>&1; }
 
-wexec wineboot 900 wineboot -u
+for i in 1 2 3; do
+  wexec wineboot_$i 900 wineboot -u
+  log "   system32 files: $(ls "$P/drive_c/windows/system32" | wc -l), kernel32: $(ls "$P/drive_c/windows/system32/kernel32.dll" 2>&1)"
+  [ -f "$P/drive_c/windows/system32/kernel32.dll" ] && break
+  sleep 3
+done
+if [ ! -f "$P/drive_c/windows/system32/kernel32.dll" ]; then
+  WINEDEBUG=+module,+loaddll,err+all timeout 300 "$W" wineboot -u 2>&1 | grep -vE "map_image_into_view" | tail -80 | tee -a "$LOG"
+fi
 [ -f "$P/drive_c/windows/system32/kernel32.dll" ] || { log "FATAL: wineboot failed"; exit 1; }
 
-reg add 'HKCU\Software\Wine' /v Version /t REG_SZ /d win7 /f
+wexec winver_win7 300 winecfg -v win7
 
 wexec vc2005_x86 900 "$K/vc2005_x86.exe" /Q
 wexec vc2005_x64 900 "$K/vc2005_x64.exe" /Q
@@ -67,7 +75,8 @@ NETOK=0
 log ".NET 4.8 installed: $NETOK"
 
 # Windows 8.1 for programs
-reg add 'HKCU\Software\Wine' /v Version /t REG_SZ /d win81 /f
+wexec winver_win81 300 winecfg -v win81
+"$W" reg query 'HKLM\Software\Microsoft\Windows NT\CurrentVersion' /v ProductName | tee -a "$LOG"
 for d in 'C:\Temp' 'C:\Users\Public\Documents'; do "$W" cmd /c mkdir "$d" >/dev/null 2>&1; done
 "$WS" -w; "$WS" -k 2>/dev/null; sleep 2
 

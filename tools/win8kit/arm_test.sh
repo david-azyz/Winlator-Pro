@@ -43,7 +43,10 @@ cp "$P/drive_c/nettest/nettest.exe" "$P/drive_c/nettest/monotest.exe"
 chmod +x $R/usr/local/bin/box64 $R/lib/ld-linux-aarch64.so.1 2>/dev/null
 ls -la $R/usr/local/bin/box64 $R/lib/ld-linux-aarch64.so.1 | tee -a "$LOG"
 Xvfb :9 -screen 0 1280x720x24 >/dev/null 2>&1 &
-sleep 2
+sleep 3
+# Winlator's libX11 looks for the X socket inside the rootfs (like the app's X server)
+mkdir -p $R/tmp/.X11-unix && ln -sf /tmp/.X11-unix/X9 $R/tmp/.X11-unix/X9
+ls -la /tmp/.X11-unix $R/tmp/.X11-unix | tee -a "$LOG"
 export HOME=$R/home/xuser USER=xuser TMPDIR=$R/tmp WINEPREFIX=$P WINEDEBUG=err+all,warn+module
 export PATH=$R/opt/wine/bin:$R/usr/local/bin:$PATH
 export BOX64_LD_LIBRARY_PATH=$R/lib/x86_64-linux-gnu

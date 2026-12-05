@@ -76,10 +76,23 @@ wexec vc2013_x86 300 "$K\\vc2013_x86.exe" /install /quiet /norestart
 wexec vc2013_x64 300 "$K\\vc2013_x64.exe" /install /quiet /norestart
 wexec vc2022_x86 300 "$K\\vc2022_x86.exe" /install /quiet /norestart
 wexec vc2022_x64 300 "$K\\vc2022_x64.exe" /install /quiet /norestart
+for f in "$P"/drive_c/users/xuser/AppData/Local/Temp/dd_vc_redist*.log; do
+  [ -f "$f" ] || continue; echo "---- $f"; grep -iE "error|fail|0x8|block|condition|exit code" "$f" | tail -25
+done
 
 mkdir -p "$P/drive_c/dxtmp"
 wexec directx_extract 300 "$K\\directx_jun2010.exe" /Q '/T:C:\dxtmp'
 wexec directx_setup 600 'C:\dxtmp\DXSETUP.exe' /silent
+# DXSETUP does not work under Wine: copy the runtime DLLs from the cabs,
+# the same way winetricks does (x64 cabs -> system32, x86 cabs -> syswow64).
+DXN=0
+for cab in "$P"/drive_c/dxtmp/*.cab; do
+  case "$(basename "$cab")" in
+    *_x64.cab) dst=system32 ;; *_x86.cab) dst=syswow64 ;; *) continue ;;
+  esac
+  cabextract -q -d "$P/drive_c/windows/$dst" -F '*.dll' "$cab" && DXN=$((DXN+1))
+done
+log "   DirectX cabs extracted: $DXN"
 rm -rf "$P/drive_c/dxtmp"
 
 # .NET 4.8: real CLR instead of Wine Mono
@@ -105,6 +118,8 @@ for f in msvcr80 msvcr90 msvcr100 msvcr110 msvcr120 msvcp140 vcruntime140 vcrunt
 done
 ls "$P/drive_c/windows/winsxs" | grep -ciE "vc80|vc90" | xargs -I{} echo "[win8kit]    winsxs vc80/vc90 entries: {}" | tee -a "$LOG"
 du -sh "$P" | tee -a "$LOG"
+ls -la "$P/dosdevices" "$P/drive_c/users" | tee -a "$LOG"
+du -sh "$P"/drive_c/windows/* 2>/dev/null | sort -h | tail -8 | tee -a "$LOG"
 [ "$NETOK" = 1 ] || { log "FATAL: .NET 4.8 not installed"; exit 2; }
 
 rm -rf "$KD"

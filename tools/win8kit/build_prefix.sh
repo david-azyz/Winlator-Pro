@@ -78,11 +78,26 @@ wexec vc2013_x64 300 "$K\\vc2013_x64.exe" /install /quiet /norestart
 }
 # The current VC++ 2015-2022 redistributable refuses Windows 7/8
 wexec winver_win10 300 winecfg -v win10
+# Like winetricks: copy the runtime DLLs out of the bundle (the WiX
+# installer's elevated engine can hang under Wine), then still run the
+# installer so the runtime is registered as installed.
 for a in x86 x64; do
-  wexec vc2022_$a 300 "$K\\vc2022_$a.exe" /install /quiet /norestart /log "C:\\vc2022_$a.log"
+  [ $a = x86 ] && dst=syswow64 || dst=system32
+  t=$(mktemp -d); cabextract -q -d "$t" "$KD/vc2022_$a.exe" 2>/dev/null
+  mkdir -p "$t/out"
+  for c in "$t"/a*; do [ -f "$c" ] && cabextract -q -L -d "$t/out" "$c" 2>/dev/null; done
+  n=0
+  for f in "$t"/out/*.dll; do
+    [ -f "$f" ] || continue
+    b=$(basename "$f"); b=${b%%.dll_*}; case "$b" in *.dll) ;; *) b="$b.dll";; esac
+    cp "$f" "$P/drive_c/windows/$dst/$b"; n=$((n+1))
+  done
+  log "   vc2022_$a: $n DLLs copied to $dst: $(ls "$t/out" | tr '\n' ' ' | cut -c1-400)"
+  rm -rf "$t"
+  wexec vc2022_$a 240 "$K\\vc2022_$a.exe" /install /quiet /norestart /log "C:\\vc2022_$a.log"
   for f in "$P"/drive_c/vc2022_$a*.log; do
     [ -f "$f" ] || continue
-    echo "---- $f"; tr -d '\000\r' < "$f" | grep -av "i052: Condition\|i000: Setting" | tail -30
+    echo "---- $f"; tr -d '\000\r' < "$f" | grep -av "i052: Condition\|i000: Setting\|i101: Detected\|i201: Planned\|w321:" | tail -12
   done
   rm -f "$P"/drive_c/vc2022_$a*.log
 done

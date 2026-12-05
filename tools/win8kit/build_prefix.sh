@@ -230,10 +230,13 @@ PY
   sleep 1
   "$W" reg query 'HKLM\System\CurrentControlSet\Services\wineusb' 2>&1 | tee -a "$LOG"
   "$WS" -w
+  # keep the wineserver (and the driver host) alive while the test runs
+  WINLATOR_USB_SOCKET=winlator.usb.citest "$WS" -p30
   WINLATOR_USB_SOCKET=winlator.usb.citest WINEDEBUG=err+all,warn+module,+wineusb,+loaddll,+service,+winedevice,+plugplay timeout 200 "$W" cmd /c "ping -n 30 127.0.0.1 >nul" > /tmp/usbwine.log 2>&1
   timeout 60 "$WS" -w || "$WS" -k
   wait $!
   log "   USB bridge test: $(cat /tmp/usbtest.out)"
+  grep -q "Failed to wrap Android USB device citest" /tmp/usbwine.log && log "   USB bridge test: fd received by wineusb (protocol OK)"
   grep -iE "usb|libusb|winedevice|service_start|start_service|err:" /tmp/usbwine.log | grep -v "fixme:service:scmdatabase_autostart" | head -60 | tee -a "$LOG"
 fi
 # Drop common dlls still identical to Wine's builtin ones: the device copies

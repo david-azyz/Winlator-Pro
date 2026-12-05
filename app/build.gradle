@@ -8,7 +8,7 @@ android {
         applicationId 'pro.winlator'
         minSdkVersion 26
         targetSdkVersion 28
-        versionCode 33
+        versionCode 34
         versionName "11.2-Pro-" + (System.getenv("GITHUB_RUN_NUMBER") ?: "dev")
     }
 
@@ -33,6 +33,12 @@ android {
                 abiFilters 'arm64-v8a'
             }
         }
+    }
+
+    // The prebuilt .tzst assets are already compressed (the container pattern
+    // with the Windows requirements is ~380 MB): store them as they are.
+    androidResources {
+        noCompress 'tzst'
     }
 
     lintOptions {

@@ -12,7 +12,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
 
     steps:
       - name: Checkout
@@ -40,6 +40,24 @@ jobs:
         run: |
           sudo apt-get install -y zstd > /dev/null
           python3 tools/ci/repackage_assets.py app/src/main/assets
+
+      # Windows 8 requirements: the official Microsoft VC++ 2005-2022, DirectX
+      # (June 2010) and .NET Framework 4.8 installers run with the rootfs Wine
+      # (x86_64, native on the runner) and are baked into the container
+      # pattern, so every new container already has them installed.
+      - name: Pre-install Windows 8 requirements
+        run: |
+          sudo apt-get install -y xvfb cabextract > /dev/null
+          tools/win8kit/download.sh /tmp/win8kit
+          tools/win8kit/build_prefix.sh app/src/main/assets /tmp/win8kit
+
+      - name: Win8Kit log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: win8kit-log
+          path: win8kit-build.log
+          if-no-files-found: ignore
 
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
@@ -80,4 +98,4 @@ jobs:
           gh release create "$TAG" out/Winlator-Pro.apk out/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Winlator Pro - build ${GITHUB_RUN_NUMBER}" \
-            --notes "Winlator Pro: copia do Winlator com portas COM, instala ao lado do Winlator normal. Commit ${GITHUB_SHA::7}. Baixe o arquivo Winlator-Pro.apk."
+            --notes "Winlator Pro: copia do Winlator com portas COM, instala ao lado do Winlator normal. Conteineres novos ja vem com .NET Framework 4.8, Visual C++ 2005-2022 e DirectX (junho 2010) instalados. Commit ${GITHUB_SHA::7}. Baixe o arquivo Winlator-Pro.apk."

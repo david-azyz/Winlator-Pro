@@ -16,7 +16,7 @@ jobs:
       - name: Download Microsoft redistributables
         run: tools/win8kit/download.sh /tmp/win8kit
       - name: Pre-install into container pattern
-        run: tools/win8kit/build_prefix.sh app/src/main/assets /tmp/win8kit
+        run: QUICK=1 tools/win8kit/build_prefix.sh app/src/main/assets /tmp/win8kit
       - name: Log
         if: always()
         uses: actions/upload-artifact@v4

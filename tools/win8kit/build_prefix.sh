@@ -64,6 +64,7 @@ fi
 
 wexec winver_win7 300 winecfg -v win7
 
+[ -n "${QUICK:-}" ] || {
 wexec vc2005_x86 300 "$K\\vc2005_x86.exe" /Q
 wexec vc2005_x64 300 "$K\\vc2005_x64.exe" /Q
 wexec vc2008_x86 300 "$K\\vc2008_x86.exe" /q
@@ -74,14 +75,22 @@ wexec vc2012_x86 300 "$K\\vc2012_x86.exe" /install /quiet /norestart
 wexec vc2012_x64 300 "$K\\vc2012_x64.exe" /install /quiet /norestart
 wexec vc2013_x86 300 "$K\\vc2013_x86.exe" /install /quiet /norestart
 wexec vc2013_x64 300 "$K\\vc2013_x64.exe" /install /quiet /norestart
+}
 # The current VC++ 2015-2022 redistributable refuses Windows 7/8
 wexec winver_win10 300 winecfg -v win10
-wexec vc2022_x86 300 "$K\\vc2022_x86.exe" /install /quiet /norestart
-wexec vc2022_x64 300 "$K\\vc2022_x64.exe" /install /quiet /norestart
+for a in x86 x64; do
+  wexec vc2022_$a 300 "$K\\vc2022_$a.exe" /install /quiet /norestart /log "C:\\vc2022_$a.log"
+  for f in "$P"/drive_c/vc2022_$a*.log; do
+    [ -f "$f" ] || continue
+    echo "---- $f"; tr -d '\000\r' < "$f" | grep -aiE "error|fail|block|condition|0x8|exit|applicab|version" | head -40
+  done
+  rm -f "$P"/drive_c/vc2022_$a*.log
+done
 for f in "$P"/drive_c/users/xuser/AppData/Local/Temp/dd_vc_redist*.log; do
   [ -f "$f" ] || continue; echo "---- $f"; grep -iE "error|fail|0x8|block|condition|exit code" "$f" | tail -25
 done
 
+[ -n "${QUICK:-}" ] && exit 0
 mkdir -p "$P/drive_c/dxtmp"
 wexec directx_extract 300 "$K\\directx_jun2010.exe" /Q '/T:C:\dxtmp'
 wexec directx_setup 600 'C:\dxtmp\DXSETUP.exe' /silent

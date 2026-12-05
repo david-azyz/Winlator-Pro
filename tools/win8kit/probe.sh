@@ -5,22 +5,23 @@ R=/data/data/pro.winlator/files/rootfs
 sudo mkdir -p $R && sudo chown -R $USER /data/data
 tar --zstd -xf $A/rootfs.tzst -C $R
 tar --zstd -xf $A/rootfs_patches.tzst -C $R || true
-ls $R; ls $R/opt; ls $R/opt/wine/bin | head; ls $R/lib | head -30
-file $R/opt/wine/bin/wine* $R/usr/local/bin/box64 | head
-readelf -l $R/opt/wine/bin/wine | grep -i interp
-ls $R/lib/x86_64-linux-gnu | grep -E "^ld-|^libc\.so" 
 mkdir -p $R/home/xuser && tar --zstd -xf $A/container_pattern.tzst -C $R/home/xuser
-ls -la $R/home/xuser $R/home/xuser/.wine | head -30
-head -5 $R/home/xuser/.wine/system.reg
-ls $R/home/xuser/.wine/drive_c/windows | head -50
-ls $R/home/xuser/.wine/drive_c/windows/Microsoft.NET 2>&1; ls $R/home/xuser/.wine/drive_c/windows/mono 2>&1 | head
-du -sh $R/home/xuser/.wine
-export WINEPREFIX=$R/home/xuser/.wine HOME=$R/home/xuser WINEDEBUG=-all
-export LD_LIBRARY_PATH=$R/lib/x86_64-linux-gnu:$R/opt/wine/lib/wine/x86_64-unix
-LDSO=$(ls $R/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 2>/dev/null)
-echo LDSO=$LDSO
-$R/opt/wine/bin/wine --version; echo rc=$?
-[ -n "$LDSO" ] && $LDSO $R/opt/wine/bin/wine --version; echo rc2=$?
-timeout 600 xvfb-run -a $R/opt/wine/bin/wine cmd /c ver; echo rc3=$?
-timeout 600 xvfb-run -a $R/opt/wine/bin/wine reg query "HKCU\\Software\\Wine"; echo rc4=$?
+P=$R/home/xuser/.wine
+ls -la $P/dosdevices
+ls -la $P/drive_c/windows/system32 | head -20; ls $P/drive_c/windows/system32 | wc -l
+ls $R/opt/wine/lib/wine; ls $R/opt/wine/lib/wine/x86_64-windows | wc -l
+cd $P/dosdevices && ln -sfn ../drive_c c: && ln -sfn / z: && cd -
+mkdir -p /tmp/k && cd /tmp/k
+while read n u; do curl -fsSL -o $n "$u" && echo "OK $n $(stat -c%s $n) $(sha256sum $n|cut -c1-16)" || echo "FAIL $n"; done < $OLDPWD/tools/win8kit/urls.txt
+cd -
+export WINEPREFIX=$P HOME=$R/home/xuser WINEDEBUG=-all
+W=$R/opt/wine/bin/wine
+Xvfb :9 & export DISPLAY=:9; sleep 2
+time timeout 600 $W cmd /c ver; echo rc=$?
+time timeout 900 $W /tmp/k/vc2022_x64.exe /install /quiet /norestart; echo rcvc=$?
+ls $P/drive_c/windows/system32 | grep -i -E "msvcp140|vcruntime140"
+$W reg query 'HKLM\Software\Microsoft\Windows NT\CurrentVersion' /v ProductName
+$W reg query 'HKLM\Software\Microsoft\NET Framework Setup\NDP' /s | head -20
+cat $P/.update-timestamp
+$R/opt/wine/bin/wineserver -w
 exit 0

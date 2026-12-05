@@ -217,7 +217,13 @@ import socket, sys
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 s.bind("\0winlator.usb.citest"); s.listen(1); s.settimeout(240)
 try:
-    c, _ = s.accept(); print("WINEUSB CONNECTED")
+    c, _ = s.accept(); print("WINEUSB CONNECTED", end="; ")
+    # protocol check: hand over a non-USB fd, wineusb must reject it cleanly
+    fd = open("/dev/null", "rb")
+    socket.send_fds(c, [b"A citest\n"], [fd.fileno()])
+    import time; time.sleep(5)
+    c.sendall(b"R citest\n"); time.sleep(2)
+    print("fd sent")
 except Exception as e:
     print("no connection:", e)
 PY

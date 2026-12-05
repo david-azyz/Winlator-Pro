@@ -16,6 +16,24 @@ W=/tmp/wb; mkdir -p $W; cd $W
 
 wget -q https://github.com/libusb/libusb/releases/download/v$LIBUSB_VER/libusb-$LIBUSB_VER.tar.bz2
 tar xf libusb-$LIBUSB_VER.tar.bz2
+# Android: /dev/bus/usb exists but cannot be listed (SELinux), so libusb's
+# usbfs lookup fails. With the Winlator bridge the devices come as file
+# descriptors (no discovery), so the path only has to be set.
+python3 - libusb-$LIBUSB_VER/libusb/os/linux_usbfs.c <<'PY'
+import sys
+p = sys.argv[1]; s = open(p).read()
+old = "\tusbfs_path = find_usbfs_path();\n\tif (!usbfs_path) {"
+new = ("\tusbfs_path = find_usbfs_path();\n"
+       "\tif (!usbfs_path && getenv(\"WINLATOR_USB_SOCKET\"))\n"
+       "\t\tusbfs_path = USB_DEVTMPFS_PATH;\n"
+       "\tif (!usbfs_path) {")
+assert old in s, "libusb patch point not found"
+s = s.replace(old, new)
+if "#include <stdlib.h>" not in s:
+    s = s.replace("#include <errno.h>", "#include <errno.h>\n#include <stdlib.h>", 1)
+open(p, "w").write(s)
+print("libusb patched for Android")
+PY
 ( cd libusb-$LIBUSB_VER && ./configure -q --prefix=/opt/libusb --disable-udev \
     --enable-static --disable-shared --with-pic CFLAGS="-O2 -fPIC" && make -s -j"$(nproc)" install )
 

@@ -82,25 +82,41 @@ wexec winver_win10 300 winecfg -v win10
 # installer's elevated engine can hang under Wine), then still run the
 # installer so the runtime is registered as installed.
 for a in x86 x64; do
-  [ $a = x86 ] && dst=syswow64 || dst=system32
-  t=$(mktemp -d); cabextract -q -d "$t" "$KD/vc2022_$a.exe" 2>/dev/null
-  mkdir -p "$t/out"
+  if [ $a = x86 ]; then dst=syswow64; sfx=x86; else dst=system32; sfx=amd64; fi
+  t="$KD/vc22_$a"; mkdir -p "$t/out"
+  cabextract -q -d "$t" "$KD/vc2022_$a.exe" 2>/dev/null
   for c in "$t"/a*; do [ -f "$c" ] && cabextract -q -L -d "$t/out" "$c" 2>/dev/null; done
   n=0
-  for f in "$t"/out/*.dll; do
+  for f in "$t"/out/*.dll_$sfx; do
     [ -f "$f" ] || continue
-    b=$(basename "$f"); b=${b%%.dll_*}; case "$b" in *.dll) ;; *) b="$b.dll";; esac
-    cp "$f" "$P/drive_c/windows/$dst/$b"; n=$((n+1))
+    b=$(basename "$f" "_$sfx"); cp "$f" "$P/drive_c/windows/$dst/$b"; n=$((n+1))
   done
-  log "   vc2022_$a: $n DLLs copied to $dst: $(ls "$t/out" | tr '\n' ' ' | cut -c1-400)"
-  rm -rf "$t"
-  wexec vc2022_$a 240 "$K\\vc2022_$a.exe" /install /quiet /norestart /log "C:\\vc2022_$a.log"
-  for f in "$P"/drive_c/vc2022_$a*.log; do
-    [ -f "$f" ] || continue
-    echo "---- $f"; tr -d '\000\r' < "$f" | grep -av "i052: Condition\|i000: Setting\|i101: Detected\|i201: Planned\|w321:" | tail -12
+  log "   vc2022_$a: $n DLLs copied to $dst"
+  # the bundle's MSI packages install fine with msiexec (only the WiX
+  # bundle's elevated engine fails under Wine)
+  for m in "$t"/*; do
+    [ -f "$m" ] || continue
+    if file "$m" | grep -q "Composite Document\|MSI Installer"; then
+      log "   msi: $(basename "$m") $(file -b "$m" | cut -c1-80)"
+      cp "$m" "$m.msi"
+      wexec "vc2022_${a}_msi" 240 msiexec /i "$K\\vc22_$a\\$(basename "$m").msi" /qn /norestart
+    fi
   done
-  rm -f "$P"/drive_c/vc2022_$a*.log
 done
+# Registered like the real installer: application installers check these
+# keys before running their own copy of the redistributable.
+VCV=$(strings -el "$KD/vc2022_x64.exe" 2>/dev/null | grep -m1 -oE '^14\.[0-9]+\.[0-9]+(\.[0-9]+)?$')
+[ -z "$VCV" ] && VCV=14.44.35211.0
+IFS=. read -r V1 V2 V3 V4 <<< "$VCV"; V4=${V4:-0}
+for key in 'HKLM\Software\Microsoft\VisualStudio\14.0\VC\Runtimes\x64' 'HKLM\Software\Wow6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x86' 'HKLM\Software\Microsoft\VisualStudio\14.0\VC\Runtimes\x86'; do
+  reg add "$key" /v Installed /t REG_DWORD /d 1 /f
+  reg add "$key" /v Version /t REG_SZ /d "v$V1.$V2.$V3.0$V4" /f
+  reg add "$key" /v Major /t REG_DWORD /d "$V1" /f
+  reg add "$key" /v Minor /t REG_DWORD /d "$V2" /f
+  reg add "$key" /v Bld /t REG_DWORD /d "$V3" /f
+  reg add "$key" /v Rbld /t REG_DWORD /d "$V4" /f
+done
+log "   VC++ 2015-2022 registered as $VCV"
 for f in "$P"/drive_c/users/xuser/AppData/Local/Temp/dd_vc_redist*.log; do
   [ -f "$f" ] || continue; echo "---- $f"; grep -iE "error|fail|0x8|block|condition|exit code" "$f" | tail -25
 done

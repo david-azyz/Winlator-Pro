@@ -167,11 +167,9 @@ log "   DirectX cabs extracted: $DXN"
 rm -rf "$P/drive_c/dxtmp"
 
 # .NET, two runtimes side by side:
-#  - Wine Mono: the default for every program (GELTH and others work with it)
-#  - Microsoft .NET Framework 4.8: only for the programs listed in NET48_APPS
-#    (INSITE: its obfuscated assemblies crash Wine Mono), through Wine's
-#    per-application DLL overrides (AppDefaults\<exe>\DllOverrides mscoree).
-NET48_APPS="Insite.exe UpdateService.exe"
+#  - Microsoft .NET Framework 4.8: the default (INSITE's obfuscated
+#    assemblies crash Wine Mono, real .NET runs them)
+#  - Wine Mono: kept as a per-program fallback
 wexec wine_mono 600 msiexec /i "$K\\wine-mono.msi" /qn
 NETOK=0; [ -d "$P/drive_c/windows/mono/mono-2.0" ] && NETOK=1
 log "Wine Mono installed: $NETOK"
@@ -227,16 +225,14 @@ if [ "$NET48" = 1 ]; then
   rm -rf "$X"
 fi
 
-# Explicit choice per program, independent of Wine's default load order:
-# Wine Mono (builtin mscoree) for every program, Microsoft .NET 4.8 (native
-# mscoree) only for the programs in NET48_APPS.
-reg add 'HKCU\Software\Wine\DllOverrides' /v mscoree /t REG_SZ /d builtin /f
+# Microsoft .NET 4.8 (native mscoree) for every program. Wine Mono stays
+# installed as a fallback: a program can be switched back to it with
+# AppDefaults\<exe>\DllOverrides mscoree=builtin.
 if [ "$NET48" = 1 ]; then
-  for a in $NET48_APPS; do
-    reg add "HKCU\\Software\\Wine\\AppDefaults\\$a\\DllOverrides" /v mscoree /t REG_SZ /d native /f
-  done
-  log ".NET 4.8 enabled for: $NET48_APPS"
+  reg add 'HKCU\Software\Wine\DllOverrides' /v mscoree /t REG_SZ /d native,builtin /f
+  log ".NET 4.8 is the default .NET for all programs (Wine Mono as fallback)"
 else
+  reg add 'HKCU\Software\Wine\DllOverrides' /v mscoree /t REG_SZ /d builtin /f
   "$W" reg import 'C:\ndp_mono.reg' >>"$LOG" 2>&1
   log ".NET 4.8 NOT available: Wine Mono only"
 fi
@@ -260,9 +256,10 @@ du -sh "$P" | tee -a "$LOG"
 ls -la "$P/dosdevices" "$P/drive_c/users" | tee -a "$LOG"
 du -sh "$P"/drive_c/windows/* 2>/dev/null | sort -h | tail -8 | tee -a "$LOG"
 [ "$NETOK" = 1 ] || { log "FATAL: Wine Mono not installed"; exit 2; }
+[ "$NET48" = 1 ] || { log "FATAL: .NET 4.8 not installed"; exit 5; }
 
-# .NET smoke tests: a WinForms program (like GELTH) must start with Wine
-# Mono, and the same program named Insite.exe must start with .NET 4.8.
+# .NET smoke tests: a WinForms program (like GELTH) must start on Microsoft
+# .NET 4.8, and a program switched to the fallback must start on Wine Mono.
 if command -v mcs >/dev/null; then
   cat > /tmp/nettest.cs <<'CS'
 using System; using System.IO; using System.Windows.Forms;
@@ -275,19 +272,20 @@ class T { [STAThread] static void Main() {
 CS
   mkdir -p "$P/drive_c/nettest"
   mcs -nologo -target:winexe -r:System.Windows.Forms.dll -out:"$P/drive_c/nettest/nettest.exe" /tmp/nettest.cs
-  cp "$P/drive_c/nettest/nettest.exe" "$P/drive_c/nettest/Insite.exe"
-  timeout 300 "$W" 'C:\nettest\nettest.exe' >>"$LOG" 2>&1
+  cp "$P/drive_c/nettest/nettest.exe" "$P/drive_c/nettest/monotest.exe"
+  reg add 'HKCU\Software\Wine\AppDefaults\monotest.exe\DllOverrides' /v mscoree /t REG_SZ /d builtin /f
+  WANT1="OK MicrosoftNET"; [ "$NET48" = 1 ] || WANT1="OK WineMono"
+  timeout 600 "$W" 'C:\nettest\nettest.exe' >>"$LOG" 2>&1
   timeout 60 "$WS" -w || "$WS" -k
   R1=$(cat "$P/drive_c/nettest_ok.txt" 2>/dev/null || echo FAILED); rm -f "$P/drive_c/nettest_ok.txt"
   log "   .NET test (normal program): $R1"
-  case "$R1" in "OK WineMono"*) ;; *) log "FATAL: Wine Mono program did not run"; exit 3;; esac
-  if [ "$NET48" = 1 ]; then
-    timeout 600 "$W" 'C:\nettest\Insite.exe' >>"$LOG" 2>&1
-    timeout 60 "$WS" -w || "$WS" -k
-    R2=$(cat "$P/drive_c/nettest_ok.txt" 2>/dev/null || echo FAILED); rm -f "$P/drive_c/nettest_ok.txt"
-    log "   .NET test (Insite.exe): $R2"
-    case "$R2" in "OK MicrosoftNET"*) ;; *) log "FATAL: .NET 4.8 program did not run"; exit 4;; esac
-  fi
+  case "$R1" in "$WANT1"*) ;; *) log "FATAL: .NET program did not run as expected"; exit 3;; esac
+  timeout 600 "$W" 'C:\nettest\monotest.exe' >>"$LOG" 2>&1
+  timeout 60 "$WS" -w || "$WS" -k
+  R2=$(cat "$P/drive_c/nettest_ok.txt" 2>/dev/null || echo FAILED); rm -f "$P/drive_c/nettest_ok.txt"
+  log "   .NET test (fallback to Wine Mono): $R2"
+  case "$R2" in "OK WineMono"*) ;; *) log "FATAL: Wine Mono fallback did not run"; exit 4;; esac
+  "$W" reg delete 'HKCU\Software\Wine\AppDefaults\monotest.exe' /f >>"$LOG" 2>&1
   rm -rf "$P/drive_c/nettest"
 fi
 

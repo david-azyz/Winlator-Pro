@@ -102,7 +102,7 @@ rep('''static int LIBUSB_CALL hotplug_cb(''', '''/* ---- Winlator Pro: devices h
 struct android_device
 {
     struct android_device *next;
-    char id[64];
+    char id[128];
     libusb_device_handle *handle;
 };
 

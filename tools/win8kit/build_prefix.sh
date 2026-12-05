@@ -180,50 +180,41 @@ log "Wine Mono installed: $NETOK"
 "$W" reg export 'HKLM\Software\Microsoft\NET Framework Setup\NDP' 'C:\ndp_mono.reg' /y >>"$LOG" 2>&1
 "$W" reg delete 'HKLM\Software\Microsoft\NET Framework Setup\NDP\v4' /f >>"$LOG" 2>&1
 "$W" reg delete 'HKLM\Software\Wow6432Node\Microsoft\NET Framework Setup\NDP\v4' /f >>"$LOG" 2>&1
+# mscoree.dll (the .NET start shim) is a Windows component: the .NET 4.8
+# package does not contain it (that broke pro-4). On Windows 7 it comes from
+# .NET 4.0, so take it from Microsoft's .NET 4.0 package (netfx_Core_x64.msi:
+# System64 -> system32, System -> syswow64) before installing 4.8.
+pe_name() { strings -el "$1" 2>/dev/null | grep -A1 -m1 -x OriginalFilename | tail -1; }
+X=/tmp/n40x; rm -rf "$X"; mkdir -p "$X/a" "$X/core"
+(cd "$X/a" && 7z x -y "$KD/dotnet40.exe" >/dev/null 2>&1)
+for f in $(find "$X/a" -type f \( -iname '*.cab' -o -iname '*.mzz' \)); do
+  l=$(dirname "$f")/$(basename "$f" | tr A-Z a-z); [ -e "$l" ] || ln -s "$(basename "$f")" "$l"
+done
+(cd "$X/a" && msiextract -C "$X/core" netfx_Core_x64.msi >/dev/null 2>&1)
+SHIM=0
+M64="$X/core/Windows/System64/mscoree.dll"; M32="$X/core/Windows/System/mscoree.dll"
+if [ "$(pe_name "$M64")" = "mscoree.dll" ] && [ "$(pe_name "$M32")" = "mscoree.dll" ] && \
+   file -b "$M64" | grep -q '^PE32+' && file -b "$M32" | grep -q '^PE32 '; then
+  cp "$M64" "$P/drive_c/windows/system32/mscoree.dll"
+  cp "$M32" "$P/drive_c/windows/syswow64/mscoree.dll"
+  for m in System64:system32 System:syswow64; do
+    s="$X/core/Windows/${m%%:*}/MUI/0409/mscorees.dll"; d="$P/drive_c/windows/${m##*:}/en-US"
+    [ -f "$s" ] && mkdir -p "$d" && cp "$s" "$d/mscorees.dll"
+  done
+  SHIM=1
+fi
+file "$P/drive_c/windows/system32/mscoree.dll" "$P/drive_c/windows/syswow64/mscoree.dll" | tee -a "$LOG"
+log "Microsoft mscoree.dll shim installed: $SHIM"
+rm -rf "$X"
 wexec winver_win7_net 300 winecfg -v win7
 reg add 'HKCU\Software\Wine\DllOverrides' /v mscoree /t REG_SZ /d native,builtin /f
 wexec dotnet48 2400 "$K\\ndp48.exe" /q /norestart
 NET48=0
 [ -f "$P/drive_c/windows/Microsoft.NET/Framework/v4.0.30319/clr.dll" ] && \
 [ -f "$P/drive_c/windows/Microsoft.NET/Framework64/v4.0.30319/clr.dll" ] && NET48=1
+[ "$SHIM" = 1 ] || NET48=0
 log ".NET 4.8 files installed: $NET48"
 "$W" reg query 'HKLM\Software\Microsoft\NET Framework Setup\NDP\v4\Full' /v Release 2>&1 | tee -a "$LOG"
-
-# The installer leaves Wine's builtin mscoree.dll in system32/syswow64 (that
-# broke pro-4): take Microsoft's mscoree.dll out of the installer package.
-pe_name() { strings -el "$1" 2>/dev/null | grep -A1 -m1 -x OriginalFilename | tail -1; }
-if [ "$NET48" = 1 ]; then
-  X=/tmp/ndpx; rm -rf "$X"; mkdir -p "$X/top"
-  cabextract -q -d "$X/top" "$KD/ndp48.exe" >>"$LOG" 2>&1 || true
-  for c in $(find "$X/top" -type f \( -iname '*.cab' -o -iname '*.mzz' \)); do
-    mkdir -p "$X/cab"; cabextract -q -d "$X/cab" "$c" >>"$LOG" 2>&1 || true
-  done
-  for m in $(find "$X/top" -type f -iname '*.msi'); do
-    d="$X/msi_$(basename "$m" .msi)"; mkdir -p "$d"
-    (cd "$(dirname "$m")" && msiextract -C "$d" "$m" >>"$LOG" 2>&1) || true
-  done
-  log "   ndp48 unpacked: $(find "$X" -type f | wc -l) files"
-  best64=""; best32=""
-  while IFS= read -r f; do
-    bn=$(basename "$f" | tr A-Z a-z)
-    if [ "$(pe_name "$f" | tr A-Z a-z)" != "mscoree.dll" ] && ! echo "$bn" | grep -qE '(^|_)mscoree([._]dll|$)'; then continue; fi
-    log "   candidate: ${f#$X/} ($(file -b "$f" | cut -c1-40), $(stat -c%s "$f") bytes, name=$(pe_name "$f"))"
-    case "$(file -b "$f")" in
-      PE32+*) [ -z "$best64" ] || [ "$(stat -c%s "$f")" -gt "$(stat -c%s "$best64")" ] && best64="$f" ;;
-      PE32*)  [ -z "$best32" ] || [ "$(stat -c%s "$f")" -gt "$(stat -c%s "$best32")" ] && best32="$f" ;;
-    esac
-  done < <(find "$X" -type f -size +100k)
-  log "   mscoree x64: ${best64#$X/}"
-  log "   mscoree x86: ${best32#$X/}"
-  if [ -n "$best64" ] && [ -n "$best32" ]; then
-    cp "$best64" "$P/drive_c/windows/system32/mscoree.dll"
-    cp "$best32" "$P/drive_c/windows/syswow64/mscoree.dll"
-    file "$P/drive_c/windows/system32/mscoree.dll" "$P/drive_c/windows/syswow64/mscoree.dll" | tee -a "$LOG"
-  else
-    NET48=0; log "   Microsoft mscoree.dll not found: .NET 4.8 disabled"
-  fi
-  rm -rf "$X"
-fi
 
 # Microsoft .NET 4.8 (native mscoree) for every program. Wine Mono stays
 # installed as a fallback: a program can be switched back to it with

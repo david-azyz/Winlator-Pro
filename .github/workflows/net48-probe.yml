@@ -52,7 +52,7 @@ jobs:
       # pattern, so every new container already has them installed.
       - name: Pre-install Windows 8 requirements
         run: |
-          sudo apt-get install -y xvfb cabextract msitools mono-mcs libmono-system-windows-forms4.0-cil > /dev/null
+          sudo apt-get install -y xvfb cabextract msitools p7zip-full mono-mcs libmono-system-windows-forms4.0-cil > /dev/null
           tools/win8kit/download.sh /tmp/win8kit
           tools/win8kit/build_prefix.sh app/src/main/assets /tmp/win8kit
 

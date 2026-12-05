@@ -82,7 +82,7 @@ for a in x86 x64; do
   wexec vc2022_$a 300 "$K\\vc2022_$a.exe" /install /quiet /norestart /log "C:\\vc2022_$a.log"
   for f in "$P"/drive_c/vc2022_$a*.log; do
     [ -f "$f" ] || continue
-    echo "---- $f"; tr -d '\000\r' < "$f" | grep -aiE "error|fail|block|condition|0x8|exit|applicab|version" | head -40
+    echo "---- $f"; tr -d '\000\r' < "$f" | grep -av "i052: Condition\|i000: Setting" | tail -30
   done
   rm -f "$P"/drive_c/vc2022_$a*.log
 done

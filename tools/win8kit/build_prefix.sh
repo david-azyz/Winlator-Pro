@@ -18,6 +18,10 @@ mkdir -p $R/home/xuser
 tar --zstd -xf "$A/container_pattern.tzst" -C $R/home/xuser
 P=$R/home/xuser/.wine
 
+# Z: maps to the rootfs, not to /, so installers must be inside the prefix
+KD="$P/drive_c/win8kit_tmp"; mkdir -p "$KD"; cp "$K"/*.exe "$KD"/
+K='C:\win8kit_tmp'
+cd "$P/drive_c"
 export WINEPREFIX=$P HOME=$R/home/xuser USER=xuser LOGNAME=xuser WINEDEBUG=-all
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 WINEDLLOVERRIDES="mshtml=d"
 W="$R/opt/wine/bin/wine"; WS="$R/opt/wine/bin/wineserver"
@@ -47,27 +51,27 @@ fi
 
 wexec winver_win7 300 winecfg -v win7
 
-wexec vc2005_x86 900 "$K/vc2005_x86.exe" /Q
-wexec vc2005_x64 900 "$K/vc2005_x64.exe" /Q
-wexec vc2008_x86 900 "$K/vc2008_x86.exe" /q
-wexec vc2008_x64 900 "$K/vc2008_x64.exe" /q
-wexec vc2010_x86 900 "$K/vc2010_x86.exe" /q /norestart
-wexec vc2010_x64 900 "$K/vc2010_x64.exe" /q /norestart
-wexec vc2012_x86 900 "$K/vc2012_x86.exe" /install /quiet /norestart
-wexec vc2012_x64 900 "$K/vc2012_x64.exe" /install /quiet /norestart
-wexec vc2013_x86 900 "$K/vc2013_x86.exe" /install /quiet /norestart
-wexec vc2013_x64 900 "$K/vc2013_x64.exe" /install /quiet /norestart
-wexec vc2022_x86 900 "$K/vc2022_x86.exe" /install /quiet /norestart
-wexec vc2022_x64 900 "$K/vc2022_x64.exe" /install /quiet /norestart
+wexec vc2005_x86 900 "$K\\vc2005_x86.exe" /Q
+wexec vc2005_x64 900 "$K\\vc2005_x64.exe" /Q
+wexec vc2008_x86 900 "$K\\vc2008_x86.exe" /q
+wexec vc2008_x64 900 "$K\\vc2008_x64.exe" /q
+wexec vc2010_x86 900 "$K\\vc2010_x86.exe" /q /norestart
+wexec vc2010_x64 900 "$K\\vc2010_x64.exe" /q /norestart
+wexec vc2012_x86 900 "$K\\vc2012_x86.exe" /install /quiet /norestart
+wexec vc2012_x64 900 "$K\\vc2012_x64.exe" /install /quiet /norestart
+wexec vc2013_x86 900 "$K\\vc2013_x86.exe" /install /quiet /norestart
+wexec vc2013_x64 900 "$K\\vc2013_x64.exe" /install /quiet /norestart
+wexec vc2022_x86 900 "$K\\vc2022_x86.exe" /install /quiet /norestart
+wexec vc2022_x64 900 "$K\\vc2022_x64.exe" /install /quiet /norestart
 
 mkdir -p "$P/drive_c/dxtmp"
-wexec directx_extract 900 "$K/directx_jun2010.exe" /Q '/T:C:\dxtmp'
+wexec directx_extract 900 "$K\\directx_jun2010.exe" /Q '/T:C:\dxtmp'
 wexec directx_setup 1800 'C:\dxtmp\DXSETUP.exe' /silent
 rm -rf "$P/drive_c/dxtmp"
 
 # .NET 4.8: real CLR instead of Wine Mono
 reg add 'HKCU\Software\Wine\DllOverrides' /v mscoree /t REG_SZ /d native /f
-wexec dotnet48 3600 "$K/ndp48.exe" /q /norestart
+wexec dotnet48 3600 "$K\\ndp48.exe" /q /norestart
 NETOK=0
 [ -f "$P/drive_c/windows/Microsoft.NET/Framework64/v4.0.30319/clr.dll" ] && \
 [ -f "$P/drive_c/windows/Microsoft.NET/Framework/v4.0.30319/clr.dll" ] && NETOK=1
@@ -90,6 +94,7 @@ ls "$P/drive_c/windows/winsxs" | grep -ciE "vc80|vc90" | xargs -I{} echo "[win8k
 du -sh "$P" | tee -a "$LOG"
 [ "$NETOK" = 1 ] || { log "FATAL: .NET 4.8 not installed"; exit 2; }
 
+rm -rf "$KD"
 # repack container pattern
 rm -rf "$P/drive_c/windows/temp/"* "$P/drive_c/users/xuser/AppData/Local/Temp/"* 2>/dev/null
 ( cd $R/home/xuser && tar -cf - .wine | zstd -19 -T0 -q -o "$A/container_pattern.tzst.new" -f )

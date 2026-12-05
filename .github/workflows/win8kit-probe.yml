@@ -6,12 +6,20 @@ on:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
       - name: Tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq zstd xvfb file > /dev/null
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zstd xvfb > /dev/null
       - name: Repackage assets for pro.winlator
         run: python3 tools/ci/repackage_assets.py app/src/main/assets
-      - name: Probe
-        run: bash tools/win8kit/probe.sh
+      - name: Download Microsoft redistributables
+        run: tools/win8kit/download.sh /tmp/win8kit
+      - name: Pre-install into container pattern
+        run: tools/win8kit/build_prefix.sh app/src/main/assets /tmp/win8kit
+      - name: Log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: win8kit-log
+          path: win8kit-build.log

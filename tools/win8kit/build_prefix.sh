@@ -1,0 +1,89 @@
+#!/bin/bash
+# Pre-installs Windows 8 requirements (VC++ 2005-2022, DirectX Jun2010,
+# .NET Framework 4.8) into the container pattern, using the same Wine that
+# ships in the rootfs (x86_64, runs natively on the CI runner).
+# Usage: build_prefix.sh <assets_dir> <download_dir>
+set -u
+A=$(realpath "$1"); K=$(realpath "$2")
+HERE=$(dirname "$(realpath "$0")")
+R=/data/data/pro.winlator/files/rootfs
+LOG=$PWD/win8kit-build.log
+: > "$LOG"
+log() { echo "[win8kit] $*" | tee -a "$LOG"; }
+
+sudo mkdir -p $R && sudo chown -R "$(id -un)" /data/data
+tar --zstd -xf "$A/rootfs.tzst" -C $R
+tar --zstd -xf "$A/rootfs_patches.tzst" -C $R 2>/dev/null || true
+mkdir -p $R/home/xuser
+tar --zstd -xf "$A/container_pattern.tzst" -C $R/home/xuser
+P=$R/home/xuser/.wine
+
+export WINEPREFIX=$P HOME=$R/home/xuser USER=xuser LOGNAME=xuser WINEDEBUG=-all
+export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 WINEDLLOVERRIDES="mshtml=d"
+W="$R/opt/wine/bin/wine"; WS="$R/opt/wine/bin/wineserver"
+Xvfb :77 -screen 0 1280x720x24 >/dev/null 2>&1 & export DISPLAY=:77; sleep 2
+
+wexec() { # name timeout cmd...
+  local name=$1 to=$2; shift 2
+  log "== $name"
+  local t0=$(date +%s)
+  timeout "$to" "$W" "$@" >>"$LOG" 2>&1; local rc=$?
+  "$WS" -w
+  log "   $name -> rc=$rc ($(( $(date +%s)-t0 ))s)"
+  return $rc
+}
+reg() { "$W" reg "$@" >>"$LOG" 2>&1; }
+
+wexec wineboot 900 wineboot -u
+[ -f "$P/drive_c/windows/system32/kernel32.dll" ] || { log "FATAL: wineboot failed"; exit 1; }
+
+reg add 'HKCU\Software\Wine' /v Version /t REG_SZ /d win7 /f
+
+wexec vc2005_x86 900 "$K/vc2005_x86.exe" /Q
+wexec vc2005_x64 900 "$K/vc2005_x64.exe" /Q
+wexec vc2008_x86 900 "$K/vc2008_x86.exe" /q
+wexec vc2008_x64 900 "$K/vc2008_x64.exe" /q
+wexec vc2010_x86 900 "$K/vc2010_x86.exe" /q /norestart
+wexec vc2010_x64 900 "$K/vc2010_x64.exe" /q /norestart
+wexec vc2012_x86 900 "$K/vc2012_x86.exe" /install /quiet /norestart
+wexec vc2012_x64 900 "$K/vc2012_x64.exe" /install /quiet /norestart
+wexec vc2013_x86 900 "$K/vc2013_x86.exe" /install /quiet /norestart
+wexec vc2013_x64 900 "$K/vc2013_x64.exe" /install /quiet /norestart
+wexec vc2022_x86 900 "$K/vc2022_x86.exe" /install /quiet /norestart
+wexec vc2022_x64 900 "$K/vc2022_x64.exe" /install /quiet /norestart
+
+mkdir -p "$P/drive_c/dxtmp"
+wexec directx_extract 900 "$K/directx_jun2010.exe" /Q '/T:C:\dxtmp'
+wexec directx_setup 1800 'C:\dxtmp\DXSETUP.exe' /silent
+rm -rf "$P/drive_c/dxtmp"
+
+# .NET 4.8: real CLR instead of Wine Mono
+reg add 'HKCU\Software\Wine\DllOverrides' /v mscoree /t REG_SZ /d native /f
+wexec dotnet48 3600 "$K/ndp48.exe" /q /norestart
+NETOK=0
+[ -f "$P/drive_c/windows/Microsoft.NET/Framework64/v4.0.30319/clr.dll" ] && \
+[ -f "$P/drive_c/windows/Microsoft.NET/Framework/v4.0.30319/clr.dll" ] && NETOK=1
+"$W" reg query 'HKLM\Software\Microsoft\NET Framework Setup\NDP\v4\Full' /v Release 2>/dev/null | tee -a "$LOG"
+log ".NET 4.8 installed: $NETOK"
+
+# Windows 8.1 for programs
+reg add 'HKCU\Software\Wine' /v Version /t REG_SZ /d win81 /f
+for d in 'C:\Temp' 'C:\Users\Public\Documents'; do "$W" cmd /c mkdir "$d" >/dev/null 2>&1; done
+"$WS" -w; "$WS" -k 2>/dev/null; sleep 2
+
+# report
+log "== VC++ runtimes in system32 / syswow64:"
+for f in msvcr80 msvcr90 msvcr100 msvcr110 msvcr120 msvcp140 vcruntime140 vcruntime140_1 d3dx9_43 xinput1_3 d3dcompiler_43; do
+  a=$(ls "$P/drive_c/windows/system32" 2>/dev/null | grep -ic "^$f.dll$"); b=$(ls "$P/drive_c/windows/syswow64" 2>/dev/null | grep -ic "^$f.dll$")
+  log "   $f: x64=$a x86=$b"
+done
+ls "$P/drive_c/windows/winsxs" | grep -ciE "vc80|vc90" | xargs -I{} echo "[win8kit]    winsxs vc80/vc90 entries: {}" | tee -a "$LOG"
+du -sh "$P" | tee -a "$LOG"
+[ "$NETOK" = 1 ] || { log "FATAL: .NET 4.8 not installed"; exit 2; }
+
+# repack container pattern
+rm -rf "$P/drive_c/windows/temp/"* "$P/drive_c/users/xuser/AppData/Local/Temp/"* 2>/dev/null
+( cd $R/home/xuser && tar -cf - .wine | zstd -19 -T0 -q -o "$A/container_pattern.tzst.new" -f )
+mv "$A/container_pattern.tzst.new" "$A/container_pattern.tzst"
+ls -la "$A/container_pattern.tzst" | tee -a "$LOG"
+log "DONE"

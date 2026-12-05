@@ -32,7 +32,7 @@ for src, dst in (("x86_64-windows", "system32"), ("i386-windows", "syswow64")):
     print("[win8kit] common dlls", dst, n)
 PY
 # Z: maps to the rootfs, not to /, so installers must be inside the prefix
-KD="$P/drive_c/win8kit_tmp"; mkdir -p "$KD"; cp "$K"/*.exe "$KD"/
+KD="$P/drive_c/win8kit_tmp"; mkdir -p "$KD"; cp "$K"/*.exe "$K"/*.msi "$KD"/
 K='C:\win8kit_tmp'
 cd "$P/drive_c"
 export WINEPREFIX=$P HOME=$R/home/xuser USER=xuser LOGNAME=xuser WINEDEBUG=-all
@@ -166,19 +166,12 @@ done
 log "   DirectX cabs extracted: $DXN"
 rm -rf "$P/drive_c/dxtmp"
 
-# .NET 4.8 installs as a separate product only on Windows 7/8 (on Windows 10
-# it says it is part of the OS)
-wexec winver_win7_net 300 winecfg -v win7
-# .NET 4.8: real CLR instead of Wine Mono
-reg add 'HKCU\Software\Wine\DllOverrides' /v mscoree /t REG_SZ /d native /f
-wexec dotnet48 2400 "$K\\ndp48.exe" /q /norestart
-NETOK=0
-[ -f "$P/drive_c/windows/Microsoft.NET/Framework64/v4.0.30319/clr.dll" ] && \
-[ -f "$P/drive_c/windows/Microsoft.NET/Framework/v4.0.30319/clr.dll" ] && NETOK=1
-"$W" reg query 'HKLM\Software\Microsoft\NET Framework Setup\NDP\v4\Full' /v Release 2>/dev/null | tee -a "$LOG"
-log ".NET 4.8 installed: $NETOK"
+# .NET: Wine Mono, installed in the prefix (the real .NET Framework 4.8
+# does not run under Box64 on the phone). Programs for .NET 2.0-4.8 use it.
+wexec wine_mono 600 msiexec /i "$K\\wine-mono.msi" /qn
+NETOK=0; [ -d "$P/drive_c/windows/mono/mono-2.0" ] && NETOK=1
+log "Wine Mono installed: $NETOK"
 
-# Windows 8.1 for programs
 # Windows 10: the most compatible choice for current installers
 # (Windows version can be changed per container in Winlator settings)
 wexec winver_final 300 winecfg -v win10
@@ -196,7 +189,24 @@ ls "$P/drive_c/windows/winsxs" | grep -ciE "vc80|vc90" | xargs -I{} echo "[win8k
 du -sh "$P" | tee -a "$LOG"
 ls -la "$P/dosdevices" "$P/drive_c/users" | tee -a "$LOG"
 du -sh "$P"/drive_c/windows/* 2>/dev/null | sort -h | tail -8 | tee -a "$LOG"
-[ "$NETOK" = 1 ] || { log "FATAL: .NET 4.8 not installed"; exit 2; }
+[ "$NETOK" = 1 ] || { log "FATAL: Wine Mono not installed"; exit 2; }
+
+# .NET smoke test: a WinForms program (like GELTH) must start and show a window
+if command -v mcs >/dev/null; then
+  cat > /tmp/nettest.cs <<'CS'
+using System; using System.IO; using System.Windows.Forms;
+class T { [STAThread] static void Main() {
+  var f = new Form(); f.Text = "teste"; var t = new Timer(); t.Interval = 3000;
+  t.Tick += (s, e) => { File.WriteAllText(@"C:\nettest_ok.txt", "OK " + Environment.Version); Application.Exit(); };
+  f.Load += (s, e) => t.Start(); Application.Run(f); } }
+CS
+  mcs -nologo -target:winexe -r:System.Windows.Forms.dll -out:"$P/drive_c/nettest.exe" /tmp/nettest.cs
+  timeout 300 "$W" 'C:\nettest.exe' >>"$LOG" 2>&1
+  timeout 60 "$WS" -w || "$WS" -k
+  log "   .NET WinForms test: $(cat "$P/drive_c/nettest_ok.txt" 2>/dev/null || echo FAILED)"
+  [ -f "$P/drive_c/nettest_ok.txt" ] || { log "FATAL: .NET program did not run"; exit 3; }
+  rm -f "$P/drive_c/nettest.exe" "$P/drive_c/nettest_ok.txt"
+fi
 
 rm -rf "$KD"
 # Drop common dlls still identical to Wine's builtin ones: the device copies
@@ -234,10 +244,10 @@ except Exception as e:
     print("no connection:", e)
 PY
   sleep 1
-  WINLATOR_USB_SOCKET=winlator.usb.citest WINEDEBUG=err+all,+wineusb timeout 200 "$W" cmd /c "ping -n 30 127.0.0.1 >nul" > /tmp/usbwine.log 2>&1
+  WINLATOR_USB_SOCKET=winlator.usb.citest WINEDEBUG=err+all,warn+module,+wineusb,+loaddll timeout 200 "$W" cmd /c "ping -n 30 127.0.0.1 >nul" > /tmp/usbwine.log 2>&1
   timeout 60 "$WS" -w || "$WS" -k
   wait $!
   log "   USB bridge test: $(cat /tmp/usbtest.out)"
-  grep -i "usb" /tmp/usbwine.log | head -20 | tee -a "$LOG"
+  grep -iE "usb|libusb" /tmp/usbwine.log | head -30 | tee -a "$LOG"
 fi
 log "DONE"

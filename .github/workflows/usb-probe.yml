@@ -46,13 +46,13 @@ jobs:
           docker run --rm -v "$PWD:/src" -w /src debian:bookworm bash tools/usbbridge/build_wineusb.sh /src/out-usb
           python3 tools/usbbridge/add_to_rootfs_patches.py app/src/main/assets out-usb
 
-      # Windows 8 requirements: the official Microsoft VC++ 2005-2022, DirectX
+      # Windows 8 requirements
       # (June 2010) and .NET Framework 4.8 installers run with the rootfs Wine
       # (x86_64, native on the runner) and are baked into the container
       # pattern, so every new container already has them installed.
       - name: Pre-install Windows 8 requirements
         run: |
-          sudo apt-get install -y xvfb cabextract > /dev/null
+          sudo apt-get install -y xvfb cabextract mono-mcs libmono-system-windows-forms4.0-cil > /dev/null
           tools/win8kit/download.sh /tmp/win8kit
           tools/win8kit/build_prefix.sh app/src/main/assets /tmp/win8kit
 
@@ -63,32 +63,4 @@ jobs:
           name: win8kit-log
           path: win8kit-build.log
           if-no-files-found: ignore
-
-      - name: Set up Gradle cache
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Build debug APK
-        run: |
-          chmod +x gradlew
-          # Retry: downloads from services.gradle.org sometimes time out on the runners.
-          for attempt in 1 2 3; do
-            ./gradlew --no-daemon assembleDebug && exit 0
-            echo "Build attempt $attempt failed, retrying in 20s..."
-            sleep 20
-          done
-          exit 1
-
-      - name: Rename APK
-        run: |
-          mkdir -p out
-          cp app/build/outputs/apk/debug/*.apk out/Winlator-Pro.apk
-          ls -la out
-          cd out && sha256sum *.apk | tee SHA256SUMS.txt
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Winlator-Pro-APK
-          path: out/Winlator-Pro.apk
-          retention-days: 30
 

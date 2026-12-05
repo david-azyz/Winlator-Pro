@@ -74,6 +74,8 @@ wexec vc2012_x86 300 "$K\\vc2012_x86.exe" /install /quiet /norestart
 wexec vc2012_x64 300 "$K\\vc2012_x64.exe" /install /quiet /norestart
 wexec vc2013_x86 300 "$K\\vc2013_x86.exe" /install /quiet /norestart
 wexec vc2013_x64 300 "$K\\vc2013_x64.exe" /install /quiet /norestart
+# The current VC++ 2015-2022 redistributable refuses Windows 7/8
+wexec winver_win10 300 winecfg -v win10
 wexec vc2022_x86 300 "$K\\vc2022_x86.exe" /install /quiet /norestart
 wexec vc2022_x64 300 "$K\\vc2022_x64.exe" /install /quiet /norestart
 for f in "$P"/drive_c/users/xuser/AppData/Local/Temp/dd_vc_redist*.log; do
@@ -90,7 +92,7 @@ for cab in "$P"/drive_c/dxtmp/*.cab; do
   case "$(basename "$cab")" in
     *_x64.cab) dst=system32 ;; *_x86.cab) dst=syswow64 ;; *) continue ;;
   esac
-  cabextract -q -d "$P/drive_c/windows/$dst" -F '*.dll' "$cab" && DXN=$((DXN+1))
+  cabextract -q -L -d "$P/drive_c/windows/$dst" -F '*.dll' "$cab" && DXN=$((DXN+1))
 done
 log "   DirectX cabs extracted: $DXN"
 rm -rf "$P/drive_c/dxtmp"
@@ -105,7 +107,9 @@ NETOK=0
 log ".NET 4.8 installed: $NETOK"
 
 # Windows 8.1 for programs
-wexec winver_win81 300 winecfg -v win81
+# Windows 10: the most compatible choice for current installers
+# (Windows version can be changed per container in Winlator settings)
+wexec winver_final 300 winecfg -v win10
 "$W" reg query 'HKLM\Software\Microsoft\Windows NT\CurrentVersion' /v ProductName | tee -a "$LOG"
 for d in 'C:\Temp' 'C:\Users\Public\Documents'; do "$W" cmd /c mkdir "$d" >/dev/null 2>&1; done
 timeout 120 "$WS" -w; "$WS" -k 2>/dev/null; sleep 2

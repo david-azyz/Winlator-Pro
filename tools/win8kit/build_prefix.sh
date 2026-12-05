@@ -61,6 +61,9 @@ keep = [b for b in blocks if not b.lower().startswith("[system\\\\currentcontrol
 print("[win8kit] removed", len(blocks) - len(keep), "stale wineusb registry keys")
 open(p, "w", encoding="utf-8", errors="surrogateescape").write("".join(keep))
 PY
+# wineboot without X: its "updating" window hits an X error under Xvfb and
+# wineboot dies before installing the root PnP devices (wineusb).
+unset DISPLAY
 for i in 1 2 3; do
   wexec wineboot_$i 300 wineboot -u
   log "   system32 files: $(ls "$P/drive_c/windows/system32" | wc -l), kernel32: $(ls "$P/drive_c/windows/system32/kernel32.dll" 2>&1)"
@@ -72,6 +75,7 @@ if [ ! -f "$P/drive_c/windows/system32/kernel32.dll" ]; then
 fi
 [ -f "$P/drive_c/windows/system32/kernel32.dll" ] || { log "FATAL: wineboot failed"; exit 1; }
 
+export DISPLAY=:77
 log "   wineusb: $(ls "$P/drive_c/windows/system32/drivers/wineusb.sys" "$P/drive_c/windows/inf/wineusb.inf" 2>&1 | tr '\n' ' ')"
 usbsvc() { timeout 60 "$W" reg query 'HKLM\System\CurrentControlSet\Enum\ROOT\WINE\WINEUSB' /s 2>/dev/null | grep -ciE "^ +Service +REG_SZ +wineusb"; }
 if [ -f "$P/drive_c/windows/system32/drivers/wineusb.sys" ] && [ "$(usbsvc)" = 0 ]; then
@@ -80,7 +84,7 @@ if [ -f "$P/drive_c/windows/system32/drivers/wineusb.sys" ] && [ "$(usbsvc)" = 0
   "$W" reg delete 'HKLM\System\CurrentControlSet\Enum\ROOT\WINE\WINEUSB' /f >>"$LOG" 2>&1
   timeout 60 "$WS" -w || "$WS" -k
   log "== wineboot_usb (debug)"
-  WINEDEBUG=err+all,+setupapi,+plugplay,+wineusb,+ntoskrnl,+wineboot timeout 300 "$W" wineboot -u > /tmp/wbusb.log 2>&1
+  WINEDEBUG=err+all,+plugplay,+wineusb,+ntoskrnl,+wineboot env -u DISPLAY timeout 300 "$W" wineboot -u > /tmp/wbusb.log 2>&1
   log "   rc=$?"
   timeout 120 "$WS" -w || "$WS" -k
   grep -iE "wineusb|err:|UpdateDriver|InstallDevice|install_root|SetupDi.*fail|failed" /tmp/wbusb.log | grep -v "fixme" | head -60

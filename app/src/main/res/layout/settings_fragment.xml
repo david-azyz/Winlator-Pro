@@ -286,6 +286,13 @@
                         android:layout_marginTop="8dp" />
 
                     <CheckBox
+                        android:id="@+id/CBUsbDriverBridge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/usb_driver_bridge"
+                        android:layout_marginTop="8dp" />
+
+                    <CheckBox
                         android:id="@+id/CBUseAndroidClipboardOnWine"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"

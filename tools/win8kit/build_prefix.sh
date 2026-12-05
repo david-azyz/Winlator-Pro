@@ -51,6 +51,16 @@ wexec() { # name timeout cmd...
 }
 reg() { "$W" reg "$@" >>"$LOG" 2>&1; }
 
+# A root\wine\wineusb device left without driver (Wine built without
+# libusb) would block the install of the new wineusb.sys: drop it.
+python3 - "$P/system.reg" <<'PY'
+import re, sys
+p = sys.argv[1]; s = open(p, encoding="utf-8", errors="surrogateescape").read()
+blocks = re.split(r"(?m)^(?=\[)", s)
+keep = [b for b in blocks if not b.lower().startswith("[system\\\\currentcontrolset\\\\enum\\\\root\\\\wine\\\\wineusb")]
+print("[win8kit] removed", len(blocks) - len(keep), "stale wineusb registry keys")
+open(p, "w", encoding="utf-8", errors="surrogateescape").write("".join(keep))
+PY
 for i in 1 2 3; do
   wexec wineboot_$i 300 wineboot -u
   log "   system32 files: $(ls "$P/drive_c/windows/system32" | wc -l), kernel32: $(ls "$P/drive_c/windows/system32/kernel32.dll" 2>&1)"
@@ -62,6 +72,8 @@ if [ ! -f "$P/drive_c/windows/system32/kernel32.dll" ]; then
 fi
 [ -f "$P/drive_c/windows/system32/kernel32.dll" ] || { log "FATAL: wineboot failed"; exit 1; }
 
+log "   wineusb: $(ls "$P/drive_c/windows/system32/drivers/wineusb.sys" "$P/drive_c/windows/inf/wineusb.inf" 2>&1 | tr '\n' ' ')"
+"$W" reg query 'HKLM\System\CurrentControlSet\Enum\ROOT\WINE\WINEUSB' /s 2>&1 | grep -iE "service|driver|hardwareid" | head -5 | tee -a "$LOG"
 wexec winver_win7 300 winecfg -v win7
 
 [ -n "${QUICK:-}" ] || {

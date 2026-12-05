@@ -41,6 +41,13 @@ jobs:
           sudo apt-get install -y zstd > /dev/null
           python3 tools/ci/repackage_assets.py app/src/main/assets
 
+      # USB bridge for Windows drivers: wineusb.sys built from the same Wine
+      # version, patched to receive the USB devices from the app.
+      - name: Build wineusb (USB bridge)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src debian:bookworm bash tools/usbbridge/build_wineusb.sh /src/out-usb
+          python3 tools/usbbridge/add_to_rootfs_patches.py app/src/main/assets out-usb
+
       # Windows 8 requirements: the official Microsoft VC++ 2005-2022, DirectX
       # (June 2010) and .NET Framework 4.8 installers run with the rootfs Wine
       # (x86_64, native on the runner) and are baked into the container

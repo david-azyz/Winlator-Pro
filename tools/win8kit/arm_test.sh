@@ -44,7 +44,7 @@ chmod +x $R/usr/local/bin/box64 $R/lib/ld-linux-aarch64.so.1 2>/dev/null
 ls -la $R/usr/local/bin/box64 $R/lib/ld-linux-aarch64.so.1 | tee -a "$LOG"
 Xvfb :9 -screen 0 1280x720x24 >/dev/null 2>&1 &
 sleep 2
-export HOME=$R/home/xuser USER=xuser TMPDIR=$R/tmp WINEPREFIX=$P WINEDEBUG=-all
+export HOME=$R/home/xuser USER=xuser TMPDIR=$R/tmp WINEPREFIX=$P WINEDEBUG=err+all,warn+module
 export PATH=$R/opt/wine/bin:$R/usr/local/bin:$PATH
 export BOX64_LD_LIBRARY_PATH=$R/lib/x86_64-linux-gnu
 export BOX64_RCFILE=$R/etc/config.box64rc BOX64_NOBANNER=1 BOX64_DYNAREC=1 BOX64_LOG=0
@@ -71,4 +71,5 @@ bw mono_program 1500 'C:\nettest\monotest.exe'
 R2=$(cat "$P/drive_c/nettest_ok.txt" 2>/dev/null || echo FAILED); rm -f "$P/drive_c/nettest_ok.txt"
 log "RESULT fallback program, Wine Mono (Box64): $R2"
 case "$R2" in "OK WineMono"*) ;; *) FAIL=1;; esac
+echo "----- log -----"; grep -v "^\[armtest\]" "$LOG" | grep -vE "fixme:" | tail -150
 exit $FAIL

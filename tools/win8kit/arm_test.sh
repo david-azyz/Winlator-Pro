@@ -28,22 +28,6 @@ PY
 file $R/usr/local/bin/box64 | tee -a "$LOG"
 ls -la "$P/drive_c/windows/system32/mscoree.dll" "$P/drive_c/windows/syswow64/mscoree.dll" | tee -a "$LOG"
 
-export HOME=$R/home/xuser USER=xuser TMPDIR=$R/tmp WINEPREFIX=$P WINEDEBUG=-all
-export PATH=$R/opt/wine/bin:$R/usr/local/bin:$R/usr/bin:$PATH
-export LD_LIBRARY_PATH=$R/lib BOX64_LD_LIBRARY_PATH=$R/lib/x86_64-linux-gnu
-export BOX64_RCFILE=$R/etc/config.box64rc BOX64_NOBANNER=1 BOX64_DYNAREC=1 BOX64_LOG=0
-export WINEESYNC=1
-Xvfb :9 -screen 0 1280x720x24 >/dev/null 2>&1 & export DISPLAY=:9; sleep 2
-cd $R
-B="$R/usr/local/bin/box64"
-bw() { local name=$1 to=$2; shift 2; log "== $name"; local t0=$(date +%s)
-  timeout "$to" "$B" wine "$@" >>"$LOG" 2>&1; local rc=$?
-  timeout 120 "$B" wineserver -w || "$B" wineserver -k
-  log "   $name -> rc=$rc ($(( $(date +%s)-t0 ))s)"; }
-
-bw version 300 --version
-bw boot 1200 cmd /c ver
-
 cat > /tmp/nettest.cs <<'CS'
 using System; using System.IO; using System.Windows.Forms;
 class T { [STAThread] static void Main() {
@@ -56,6 +40,27 @@ CS
 mkdir -p "$P/drive_c/nettest"
 mcs -nologo -target:winexe -r:System.Windows.Forms.dll -out:"$P/drive_c/nettest/nettest.exe" /tmp/nettest.cs
 cp "$P/drive_c/nettest/nettest.exe" "$P/drive_c/nettest/monotest.exe"
+chmod +x $R/usr/local/bin/box64 $R/lib/ld-linux-aarch64.so.1 2>/dev/null
+ls -la $R/usr/local/bin/box64 $R/lib/ld-linux-aarch64.so.1 | tee -a "$LOG"
+Xvfb :9 -screen 0 1280x720x24 >/dev/null 2>&1 &
+sleep 2
+export HOME=$R/home/xuser USER=xuser TMPDIR=$R/tmp WINEPREFIX=$P WINEDEBUG=-all
+export PATH=$R/opt/wine/bin:$R/usr/local/bin:$PATH
+export BOX64_LD_LIBRARY_PATH=$R/lib/x86_64-linux-gnu
+export BOX64_RCFILE=$R/etc/config.box64rc BOX64_NOBANNER=1 BOX64_DYNAREC=1 BOX64_LOG=0
+export WINEESYNC=1
+export DISPLAY=:9
+cd $R
+B="$R/usr/local/bin/box64"
+bw() { local name=$1 to=$2; shift 2; log "== $name"; local t0=$(date +%s)
+  timeout "$to" env LD_LIBRARY_PATH=$R/lib "$B" wine "$@" >>"$LOG" 2>&1; local rc=$?
+  timeout 120 env LD_LIBRARY_PATH=$R/lib "$B" wineserver -w || env LD_LIBRARY_PATH=$R/lib "$B" wineserver -k
+  log "   $name -> rc=$rc ($(( $(date +%s)-t0 ))s)"; }
+
+bw version 300 --version
+bw boot 1200 cmd /c ver
+
+
 FAIL=0
 bw net48_program 2400 'C:\nettest\nettest.exe'
 R1=$(cat "$P/drive_c/nettest_ok.txt" 2>/dev/null || echo FAILED); rm -f "$P/drive_c/nettest_ok.txt"

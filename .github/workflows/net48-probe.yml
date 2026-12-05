@@ -3,6 +3,7 @@ name: NET48 probe
 on:
   push:
     branches: [ net48 ]
+    paths-ignore: [ 'tools/win8kit/arm_test.sh', '.github/workflows/arm-only.yml' ]
 
 permissions:
   contents: write

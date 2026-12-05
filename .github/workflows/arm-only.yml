@@ -1,0 +1,31 @@
+name: ARM only
+on:
+  push:
+    branches: [ net48 ]
+    paths: [ 'tools/win8kit/arm_test.sh', '.github/workflows/arm-only.yml' ]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  armtest:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-assets
+          path: test-assets
+          run-id: 47571337405
+          github-token: ${{ github.token }}
+      - name: Tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zstd xvfb file mono-mcs libmono-system-windows-forms4.0-cil > /dev/null
+      - name: Run on ARM64 with Box64 (like the phone)
+        run: tools/win8kit/arm_test.sh test-assets
+      - name: ARM test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm-test-log
+          path: arm-test.log
+          if-no-files-found: ignore

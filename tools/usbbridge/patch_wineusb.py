@@ -189,24 +189,67 @@ static void android_remove(const char *id)
     }
 }
 
+/* The receiver thread is a plain pthread, not a Wine thread: it must not
+ * call Wine's debug output (it needs a TEB). It only queues the messages;
+ * usb_main_loop (a Wine thread) processes them. */
+struct android_msg
+{
+    struct android_msg *next;
+    char type;
+    char id[128];
+    int fd;
+};
+static struct android_msg *android_msgs;
+static pthread_mutex_t android_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void android_process_pending(void)
+{
+    struct android_msg *msg, *list, *prev = NULL;
+
+    pthread_mutex_lock(&android_mutex);
+    list = android_msgs;
+    android_msgs = NULL;
+    pthread_mutex_unlock(&android_mutex);
+
+    /* reverse to keep the arrival order */
+    while (list) { msg = list->next; list->next = prev; prev = list; list = msg; }
+
+    while ((msg = prev))
+    {
+        prev = msg->next;
+        if (msg->type == 'A' && msg->fd >= 0)
+            android_add(msg->id, msg->fd);
+        else
+        {
+            if (msg->fd >= 0) close(msg->fd);
+            if (msg->type == 'R') android_remove(msg->id);
+        }
+        free(msg);
+    }
+}
+
 static void *android_thread_proc(void *arg)
 {
+    struct android_msg *msg;
     char line[128];
     int fd;
 
     while (!thread_shutdown && android_recv(android_sock, line, sizeof(line), &fd) >= 0)
     {
-        if (line[0] == 'A' && line[1] == ' ' && fd >= 0)
-            android_add(line + 2, fd);
-        else if (line[0] == 'R' && line[1] == ' ')
+        if (!(msg = calloc(1, sizeof(*msg))))
         {
             if (fd >= 0) close(fd);
-            android_remove(line + 2);
+            continue;
         }
-        else if (fd >= 0)
-            close(fd);
+        msg->type = (line[0] && line[1] == ' ') ? line[0] : 0;
+        snprintf(msg->id, sizeof(msg->id), "%s", line[0] ? line + 2 : "");
+        msg->fd = fd;
+        pthread_mutex_lock(&android_mutex);
+        msg->next = android_msgs;
+        android_msgs = msg;
+        pthread_mutex_unlock(&android_mutex);
+        libusb_interrupt_event_handler(NULL);
     }
-    TRACE("Android USB bridge closed.\\n");
     return NULL;
 }
 
@@ -282,6 +325,13 @@ rep('''static NTSTATUS usb_exit(void *args)
     }
     else if (!getenv("WINLATOR_USB_SOCKET"))
         libusb_hotplug_deregister_callback(NULL, hotplug_cb_handle);''')
+
+rep("""    while (!thread_shutdown)
+    {
+        if (get_event(params->event)) return STATUS_PENDING;""", """    while (!thread_shutdown)
+    {
+        if (android_mode) android_process_pending();
+        if (get_event(params->event)) return STATUS_PENDING;""")
 
 open(path, 'w').write(s)
 print("wineusb patched for the Winlator USB bridge")

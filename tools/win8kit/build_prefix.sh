@@ -97,6 +97,9 @@ done
 log "   DirectX cabs extracted: $DXN"
 rm -rf "$P/drive_c/dxtmp"
 
+# .NET 4.8 installs as a separate product only on Windows 7/8 (on Windows 10
+# it says it is part of the OS)
+wexec winver_win7_net 300 winecfg -v win7
 # .NET 4.8: real CLR instead of Wine Mono
 reg add 'HKCU\Software\Wine\DllOverrides' /v mscoree /t REG_SZ /d native /f
 wexec dotnet48 2400 "$K\\ndp48.exe" /q /norestart

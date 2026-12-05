@@ -34,12 +34,14 @@ class T { [STAThread] static void Main() {
   var f = new Form(); f.Text = "teste"; var t = new Timer(); t.Interval = 3000;
   t.Tick += (s, e) => {
     string rt = Type.GetType("Mono.Runtime") != null ? "WineMono" : "MicrosoftNET";
-    File.WriteAllText(@"C:\nettest_ok.txt", "OK " + rt + " " + Environment.Version); Application.Exit(); };
+    File.WriteAllText(@"C:\nettest_ok.txt", "OK " + rt + " " + Environment.Version + (Environment.Is64BitProcess ? " 64bit" : " 32bit")); Application.Exit(); };
   f.Load += (s, e) => t.Start(); Application.Run(f); } }
 CS
 mkdir -p "$P/drive_c/nettest"
 mcs -nologo -target:winexe -r:System.Windows.Forms.dll -out:"$P/drive_c/nettest/nettest.exe" /tmp/nettest.cs
 cp "$P/drive_c/nettest/nettest.exe" "$P/drive_c/nettest/monotest.exe"
+mcs -nologo -target:winexe -platform:x86 -r:System.Windows.Forms.dll -out:"$P/drive_c/nettest/nettest32.exe" /tmp/nettest.cs
+cp "$P/drive_c/nettest/nettest32.exe" "$P/drive_c/nettest/monotest32.exe"
 chmod +x $R/usr/local/bin/box64 $R/lib/ld-linux-aarch64.so.1 2>/dev/null
 ls -la $R/usr/local/bin/box64 $R/lib/ld-linux-aarch64.so.1 | tee -a "$LOG"
 Xvfb :9 -screen 0 1280x720x24 >/dev/null 2>&1 &
@@ -65,14 +67,17 @@ bw boot 1200 cmd /c ver
 
 
 FAIL=0
-bw net48_program 2400 'C:\nettest\nettest.exe'
-R1=$(cat "$P/drive_c/nettest_ok.txt" 2>/dev/null || echo FAILED); rm -f "$P/drive_c/nettest_ok.txt"
-log "RESULT normal program, Microsoft .NET 4.8 (Box64): $R1"
-case "$R1" in "OK MicrosoftNET"*) ;; *) FAIL=1;; esac
+at() { # exe expected
+  bw "$1" 2400 "C:\\nettest\\$1"
+  local r=$(cat "$P/drive_c/nettest_ok.txt" 2>/dev/null || echo FAILED); rm -f "$P/drive_c/nettest_ok.txt"
+  log "RESULT $1 (Box64): $r"
+  case "$r" in "$2"*) ;; *) FAIL=1;; esac
+}
+at nettest.exe "OK MicrosoftNET"
+at nettest32.exe "OK MicrosoftNET"
 bw set_fallback 300 reg add 'HKCU\Software\Wine\AppDefaults\monotest.exe\DllOverrides' /v mscoree /t REG_SZ /d builtin /f
-bw mono_program 1500 'C:\nettest\monotest.exe'
-R2=$(cat "$P/drive_c/nettest_ok.txt" 2>/dev/null || echo FAILED); rm -f "$P/drive_c/nettest_ok.txt"
-log "RESULT fallback program, Wine Mono (Box64): $R2"
-case "$R2" in "OK WineMono"*) ;; *) FAIL=1;; esac
+bw set_fallback32 300 reg add 'HKCU\Software\Wine\AppDefaults\monotest32.exe\DllOverrides' /v mscoree /t REG_SZ /d builtin /f
+at monotest.exe "OK WineMono"
+at monotest32.exe "OK WineMono"
 echo "----- log -----"; grep -v "^\[armtest\]" "$LOG" | grep -vE "fixme:" | tail -150
 exit $FAIL

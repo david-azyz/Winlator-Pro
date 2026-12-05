@@ -258,25 +258,30 @@ class T { [STAThread] static void Main() {
   var f = new Form(); f.Text = "teste"; var t = new Timer(); t.Interval = 3000;
   t.Tick += (s, e) => {
     string rt = Type.GetType("Mono.Runtime") != null ? "WineMono" : "MicrosoftNET";
-    File.WriteAllText(@"C:\nettest_ok.txt", "OK " + rt + " " + Environment.Version); Application.Exit(); };
+    File.WriteAllText(@"C:\nettest_ok.txt", "OK " + rt + " " + Environment.Version + (Environment.Is64BitProcess ? " 64bit" : " 32bit")); Application.Exit(); };
   f.Load += (s, e) => t.Start(); Application.Run(f); } }
 CS
   mkdir -p "$P/drive_c/nettest"
   mcs -nologo -target:winexe -r:System.Windows.Forms.dll -out:"$P/drive_c/nettest/nettest.exe" /tmp/nettest.cs
   cp "$P/drive_c/nettest/nettest.exe" "$P/drive_c/nettest/monotest.exe"
+  mcs -nologo -target:winexe -platform:x86 -r:System.Windows.Forms.dll -out:"$P/drive_c/nettest/nettest32.exe" /tmp/nettest.cs
+  cp "$P/drive_c/nettest/nettest32.exe" "$P/drive_c/nettest/monotest32.exe"
   reg add 'HKCU\Software\Wine\AppDefaults\monotest.exe\DllOverrides' /v mscoree /t REG_SZ /d builtin /f
+  reg add 'HKCU\Software\Wine\AppDefaults\monotest32.exe\DllOverrides' /v mscoree /t REG_SZ /d builtin /f
   WANT1="OK MicrosoftNET"; [ "$NET48" = 1 ] || WANT1="OK WineMono"
-  timeout 600 "$W" 'C:\nettest\nettest.exe' >>"$LOG" 2>&1
-  timeout 60 "$WS" -w || "$WS" -k
-  R1=$(cat "$P/drive_c/nettest_ok.txt" 2>/dev/null || echo FAILED); rm -f "$P/drive_c/nettest_ok.txt"
-  log "   .NET test (normal program): $R1"
-  case "$R1" in "$WANT1"*) ;; *) log "FATAL: .NET program did not run as expected"; exit 3;; esac
-  timeout 600 "$W" 'C:\nettest\monotest.exe' >>"$LOG" 2>&1
-  timeout 60 "$WS" -w || "$WS" -k
-  R2=$(cat "$P/drive_c/nettest_ok.txt" 2>/dev/null || echo FAILED); rm -f "$P/drive_c/nettest_ok.txt"
-  log "   .NET test (fallback to Wine Mono): $R2"
-  case "$R2" in "OK WineMono"*) ;; *) log "FATAL: Wine Mono fallback did not run"; exit 4;; esac
+  nt() { # exe expected
+    timeout 900 "$W" "C:\\nettest\\$1" >>"$LOG" 2>&1
+    timeout 60 "$WS" -w || "$WS" -k
+    local r=$(cat "$P/drive_c/nettest_ok.txt" 2>/dev/null || echo FAILED); rm -f "$P/drive_c/nettest_ok.txt"
+    log "   .NET test $1: $r"
+    case "$r" in "$2"*) ;; *) log "FATAL: $1 did not run as expected ($2)"; exit 3;; esac
+  }
+  nt nettest.exe "$WANT1"
+  nt nettest32.exe "$WANT1"
+  nt monotest.exe "OK WineMono"
+  nt monotest32.exe "OK WineMono"
   "$W" reg delete 'HKCU\Software\Wine\AppDefaults\monotest.exe' /f >>"$LOG" 2>&1
+  "$W" reg delete 'HKCU\Software\Wine\AppDefaults\monotest32.exe' /f >>"$LOG" 2>&1
   rm -rf "$P/drive_c/nettest"
 fi
 

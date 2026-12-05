@@ -233,6 +233,7 @@
     <string name="internal_storage">Armazenamento Interno</string>
     <string name="windows_version">Versão do Windows</string>
     <string name="install_component">Instalar Componente</string>
+    <string name="usb_driver_bridge">Dispositivos USB para drivers do Windows</string>
     <string name="open_android_browser_from_wine">Abrir o navegador Android pelo Wine</string>
     <string name="use_android_clipboard_on_Wine">Usar a área de transferência do Android no Wine</string>
     <string name="enable_background_protection">Ativar proteção em segundo plano</string>

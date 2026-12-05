@@ -32,7 +32,7 @@ for src, dst in (("x86_64-windows", "system32"), ("i386-windows", "syswow64")):
     print("[win8kit] common dlls", dst, n)
 PY
 # Z: maps to the rootfs, not to /, so installers must be inside the prefix
-KD="$P/drive_c/win8kit_tmp"; mkdir -p "$KD"; cp "$K"/*.exe "$KD"/
+KD="$P/drive_c/win8kit_tmp"; mkdir -p "$KD"; cp "$K"/*.exe "$K"/*.msi "$KD"/
 K='C:\win8kit_tmp'
 cd "$P/drive_c"
 export WINEPREFIX=$P HOME=$R/home/xuser USER=xuser LOGNAME=xuser WINEDEBUG=-all
@@ -51,6 +51,19 @@ wexec() { # name timeout cmd...
 }
 reg() { "$W" reg "$@" >>"$LOG" 2>&1; }
 
+# A root\wine\wineusb device left without driver (Wine built without
+# libusb) would block the install of the new wineusb.sys: drop it.
+python3 - "$P/system.reg" <<'PY'
+import re, sys
+p = sys.argv[1]; s = open(p, encoding="utf-8", errors="surrogateescape").read()
+blocks = re.split(r"(?m)^(?=\[)", s)
+keep = [b for b in blocks if not b.lower().startswith("[system\\\\currentcontrolset\\\\enum\\\\root\\\\wine\\\\wineusb")]
+print("[win8kit] removed", len(blocks) - len(keep), "stale wineusb registry keys")
+open(p, "w", encoding="utf-8", errors="surrogateescape").write("".join(keep))
+PY
+# wineboot without X: its "updating" window hits an X error under Xvfb and
+# wineboot dies before installing the root PnP devices (wineusb).
+unset DISPLAY
 for i in 1 2 3; do
   wexec wineboot_$i 300 wineboot -u
   log "   system32 files: $(ls "$P/drive_c/windows/system32" | wc -l), kernel32: $(ls "$P/drive_c/windows/system32/kernel32.dll" 2>&1)"
@@ -62,6 +75,23 @@ if [ ! -f "$P/drive_c/windows/system32/kernel32.dll" ]; then
 fi
 [ -f "$P/drive_c/windows/system32/kernel32.dll" ] || { log "FATAL: wineboot failed"; exit 1; }
 
+export DISPLAY=:77
+log "   wineusb: $(ls "$P/drive_c/windows/system32/drivers/wineusb.sys" "$P/drive_c/windows/inf/wineusb.inf" 2>&1 | tr '\n' ' ')"
+usbsvc() { timeout 60 "$W" reg query 'HKLM\System\CurrentControlSet\Enum\ROOT\WINE\WINEUSB' /s 2>/dev/null | grep -ciE "^ +Service +REG_SZ +wineusb"; }
+if [ -f "$P/drive_c/windows/system32/drivers/wineusb.sys" ] && [ "$(usbsvc)" = 0 ]; then
+  # wineusb.inf did not exist yet when wineboot created the root device:
+  # recreate the device now that the inf is in place.
+  "$W" reg delete 'HKLM\System\CurrentControlSet\Enum\ROOT\WINE\WINEUSB' /f >>"$LOG" 2>&1
+  timeout 60 "$WS" -w || "$WS" -k
+  log "== wineboot_usb (debug)"
+  WINEDEBUG=err+all,+plugplay,+wineusb,+ntoskrnl,+wineboot env -u DISPLAY timeout 300 "$W" wineboot -u > /tmp/wbusb.log 2>&1
+  log "   rc=$?"
+  timeout 120 "$WS" -w || "$WS" -k
+  grep -iE "wineusb|err:|UpdateDriver|InstallDevice|install_root|SetupDi.*fail|failed" /tmp/wbusb.log | grep -v "fixme" | head -60
+fi
+log "   wineusb device installed: $(usbsvc)"
+"$W" reg query 'HKLM\System\CurrentControlSet\Enum\ROOT\WINE\WINEUSB' /s 2>&1 | grep -iE "service|driver|hardwareid|class" | head -8 | tee -a "$LOG"
+"$W" reg query 'HKLM\System\CurrentControlSet\Services\wineusb' 2>&1 | head -8 | tee -a "$LOG"
 wexec winver_win7 300 winecfg -v win7
 
 [ -n "${QUICK:-}" ] || {
@@ -136,19 +166,12 @@ done
 log "   DirectX cabs extracted: $DXN"
 rm -rf "$P/drive_c/dxtmp"
 
-# .NET 4.8 installs as a separate product only on Windows 7/8 (on Windows 10
-# it says it is part of the OS)
-wexec winver_win7_net 300 winecfg -v win7
-# .NET 4.8: real CLR instead of Wine Mono
-reg add 'HKCU\Software\Wine\DllOverrides' /v mscoree /t REG_SZ /d native /f
-wexec dotnet48 2400 "$K\\ndp48.exe" /q /norestart
-NETOK=0
-[ -f "$P/drive_c/windows/Microsoft.NET/Framework64/v4.0.30319/clr.dll" ] && \
-[ -f "$P/drive_c/windows/Microsoft.NET/Framework/v4.0.30319/clr.dll" ] && NETOK=1
-"$W" reg query 'HKLM\Software\Microsoft\NET Framework Setup\NDP\v4\Full' /v Release 2>/dev/null | tee -a "$LOG"
-log ".NET 4.8 installed: $NETOK"
+# .NET: Wine Mono, installed in the prefix (the real .NET Framework 4.8
+# does not run under Box64 on the phone). Programs for .NET 2.0-4.8 use it.
+wexec wine_mono 600 msiexec /i "$K\\wine-mono.msi" /qn
+NETOK=0; [ -d "$P/drive_c/windows/mono/mono-2.0" ] && NETOK=1
+log "Wine Mono installed: $NETOK"
 
-# Windows 8.1 for programs
 # Windows 10: the most compatible choice for current installers
 # (Windows version can be changed per container in Winlator settings)
 wexec winver_final 300 winecfg -v win10
@@ -166,9 +189,60 @@ ls "$P/drive_c/windows/winsxs" | grep -ciE "vc80|vc90" | xargs -I{} echo "[win8k
 du -sh "$P" | tee -a "$LOG"
 ls -la "$P/dosdevices" "$P/drive_c/users" | tee -a "$LOG"
 du -sh "$P"/drive_c/windows/* 2>/dev/null | sort -h | tail -8 | tee -a "$LOG"
-[ "$NETOK" = 1 ] || { log "FATAL: .NET 4.8 not installed"; exit 2; }
+[ "$NETOK" = 1 ] || { log "FATAL: Wine Mono not installed"; exit 2; }
+
+# .NET smoke test: a WinForms program (like GELTH) must start and show a window
+if command -v mcs >/dev/null; then
+  cat > /tmp/nettest.cs <<'CS'
+using System; using System.IO; using System.Windows.Forms;
+class T { [STAThread] static void Main() {
+  var f = new Form(); f.Text = "teste"; var t = new Timer(); t.Interval = 3000;
+  t.Tick += (s, e) => { File.WriteAllText(@"C:\nettest_ok.txt", "OK " + Environment.Version); Application.Exit(); };
+  f.Load += (s, e) => t.Start(); Application.Run(f); } }
+CS
+  mcs -nologo -target:winexe -r:System.Windows.Forms.dll -out:"$P/drive_c/nettest.exe" /tmp/nettest.cs
+  timeout 300 "$W" 'C:\nettest.exe' >>"$LOG" 2>&1
+  timeout 60 "$WS" -w || "$WS" -k
+  log "   .NET WinForms test: $(cat "$P/drive_c/nettest_ok.txt" 2>/dev/null || echo FAILED)"
+  [ -f "$P/drive_c/nettest_ok.txt" ] || { log "FATAL: .NET program did not run"; exit 3; }
+  rm -f "$P/drive_c/nettest.exe" "$P/drive_c/nettest_ok.txt"
+fi
 
 rm -rf "$KD"
+# Smoke test of the USB bridge: wineusb.sys must load and connect to the
+# app's socket (here a python stand-in), as on the device.
+if [ -f "$P/drive_c/windows/system32/drivers/wineusb.sys" ]; then
+  python3 - > /tmp/usbtest.out 2>&1 <<'PY' &
+import socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.bind("\0winlator.usb.citest"); s.listen(1); s.settimeout(240)
+try:
+    c, _ = s.accept(); print("WINEUSB CONNECTED", end="; ")
+    # protocol check: hand over a non-USB fd, wineusb must reject it cleanly
+    fd = open("/dev/null", "rb")
+    socket.send_fds(c, [b"A citest\n"], [fd.fileno()])
+    import time; time.sleep(5)
+    c.sendall(b"R citest\n"); time.sleep(2)
+    print("fd sent")
+except Exception as e:
+    print("no connection:", e)
+PY
+  sleep 1
+  "$W" reg query 'HKLM\System\CurrentControlSet\Services\wineusb' 2>&1 | tee -a "$LOG"
+  "$WS" -w
+  # a program that stays open 15 s keeps the driver host running
+  echo 'class S { static void Main() { System.Threading.Thread.Sleep(15000); } }' > /tmp/sleep15.cs
+  mcs -nologo -out:"$P/drive_c/sleep15.exe" /tmp/sleep15.cs
+  # keep the wineserver (and the driver host) alive while the test runs
+  WINLATOR_USB_SOCKET=winlator.usb.citest "$WS" -p30
+  WINLATOR_USB_SOCKET=winlator.usb.citest WINEDEBUG=err+all,warn+module,+wineusb,+loaddll,+service,+winedevice,+plugplay timeout 200 "$W" 'C:\\sleep15.exe' > /tmp/usbwine.log 2>&1
+  timeout 60 "$WS" -w || "$WS" -k
+  wait $!
+  log "   USB bridge test: $(cat /tmp/usbtest.out)"
+  rm -f "$P/drive_c/sleep15.exe"
+  grep -q "Failed to wrap Android USB device citest" /tmp/usbwine.log && log "   USB bridge test: fd received by wineusb (protocol OK)"
+  grep -iE "usb|libusb|winedevice|service_start|start_service|err:" /tmp/usbwine.log | grep -v "fixme:service:scmdatabase_autostart" | head -60 | tee -a "$LOG"
+fi
 # Drop common dlls still identical to Wine's builtin ones: the device copies
 # them again; keep only files that the installers replaced (native).
 python3 - "$R" "$P" "$A/common_dlls.json" <<'PY' | tee -a "$LOG"

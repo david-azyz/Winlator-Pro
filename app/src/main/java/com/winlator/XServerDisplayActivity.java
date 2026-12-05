@@ -564,6 +564,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             ArrayList<ComPortMapping> comPortMappings = ComPortMapping.parseWithDefault(container.getComPorts());
             environment.addComponent(new SerialPortBridgeComponent(new File(container.getRootDir(), ".wine"), comPortMappings));
 
+            // USB devices for Windows drivers (wineusb.sys, see tools/usbbridge)
+            if (preferences.getBoolean("usb_driver_bridge", true)) {
+                String usbSocket = com.winlator.xenvironment.components.UsbDriverBridgeComponent.makeSocketName();
+                envVars.put("WINLATOR_USB_SOCKET", usbSocket);
+                environment.addComponent(new com.winlator.xenvironment.components.UsbDriverBridgeComponent(usbSocket, comPortMappings));
+            }
+
             long timeOffset = com.winlator.core.WineClock.getOffsetSeconds(container);
             if (timeOffset != 0) {
                 String timeShim = com.winlator.core.WineClock.installShim(this);

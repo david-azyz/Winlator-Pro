@@ -5,8 +5,9 @@ on:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq zstd file binutils > /dev/null
-      - run: bash tools/usbbridge/probe.sh
+      - name: Build wineusb
+        run: docker run --rm -v "$PWD:/src" -w /src debian:bookworm bash tools/usbbridge/build_wineusb.sh /src/out-usb
+      - run: sudo apt-get install -y -qq zstd > /dev/null && python3 tools/usbbridge/add_to_rootfs_patches.py app/src/main/assets out-usb

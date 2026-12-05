@@ -73,13 +73,17 @@ fi
 [ -f "$P/drive_c/windows/system32/kernel32.dll" ] || { log "FATAL: wineboot failed"; exit 1; }
 
 log "   wineusb: $(ls "$P/drive_c/windows/system32/drivers/wineusb.sys" "$P/drive_c/windows/inf/wineusb.inf" 2>&1 | tr '\n' ' ')"
-usbsvc() { "$W" reg query 'HKLM\System\CurrentControlSet\Enum\ROOT\WINE\WINEUSB' /s 2>/dev/null | grep -ciE "^ +Service +REG_SZ +wineusb"; }
+usbsvc() { timeout 60 "$W" reg query 'HKLM\System\CurrentControlSet\Enum\ROOT\WINE\WINEUSB' /s 2>/dev/null | grep -ciE "^ +Service +REG_SZ +wineusb"; }
 if [ -f "$P/drive_c/windows/system32/drivers/wineusb.sys" ] && [ "$(usbsvc)" = 0 ]; then
   # wineusb.inf did not exist yet when wineboot created the root device:
   # recreate the device now that the inf is in place.
   "$W" reg delete 'HKLM\System\CurrentControlSet\Enum\ROOT\WINE\WINEUSB' /f >>"$LOG" 2>&1
   timeout 60 "$WS" -w || "$WS" -k
-  wexec wineboot_usb 300 wineboot -u
+  log "== wineboot_usb (debug)"
+  WINEDEBUG=err+all,+setupapi,+plugplay,+wineusb,+ntoskrnl,+wineboot timeout 300 "$W" wineboot -u > /tmp/wbusb.log 2>&1
+  log "   rc=$?"
+  timeout 120 "$WS" -w || "$WS" -k
+  grep -iE "wineusb|err:|UpdateDriver|InstallDevice|install_root|SetupDi.*fail|failed" /tmp/wbusb.log | grep -v "fixme" | head -60
 fi
 log "   wineusb device installed: $(usbsvc)"
 "$W" reg query 'HKLM\System\CurrentControlSet\Enum\ROOT\WINE\WINEUSB' /s 2>&1 | grep -iE "service|driver|hardwareid|class" | head -8 | tee -a "$LOG"
@@ -228,7 +232,7 @@ PY
   sleep 1
   WINLATOR_USB_SOCKET=winlator.usb.citest WINEDEBUG=err+all,+wineusb timeout 200 "$W" cmd /c "ping -n 30 127.0.0.1 >nul" > /tmp/usbwine.log 2>&1
   timeout 60 "$WS" -w || "$WS" -k
-  wait
+  wait $!
   log "   USB bridge test: $(cat /tmp/usbtest.out)"
   grep -i "usb" /tmp/usbwine.log | head -20 | tee -a "$LOG"
 fi

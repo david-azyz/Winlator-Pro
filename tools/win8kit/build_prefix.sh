@@ -209,6 +209,27 @@ CS
 fi
 
 rm -rf "$KD"
+# Smoke test of the USB bridge: wineusb.sys must load and connect to the
+# app's socket (here a python stand-in), as on the device.
+if [ -f "$P/drive_c/windows/system32/drivers/wineusb.sys" ]; then
+  python3 - > /tmp/usbtest.out 2>&1 <<'PY' &
+import socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.bind("\0winlator.usb.citest"); s.listen(1); s.settimeout(240)
+try:
+    c, _ = s.accept(); print("WINEUSB CONNECTED")
+except Exception as e:
+    print("no connection:", e)
+PY
+  sleep 1
+  "$W" reg query 'HKLM\System\CurrentControlSet\Services\wineusb' 2>&1 | tee -a "$LOG"
+  "$WS" -w
+  WINLATOR_USB_SOCKET=winlator.usb.citest WINEDEBUG=err+all,warn+module,+wineusb,+loaddll,+service,+winedevice,+plugplay timeout 200 "$W" cmd /c "ping -n 30 127.0.0.1 >nul" > /tmp/usbwine.log 2>&1
+  timeout 60 "$WS" -w || "$WS" -k
+  wait $!
+  log "   USB bridge test: $(cat /tmp/usbtest.out)"
+  grep -iE "usb|libusb|winedevice|service_start|start_service|err:" /tmp/usbwine.log | grep -v "fixme:service:scmdatabase_autostart" | head -60 | tee -a "$LOG"
+fi
 # Drop common dlls still identical to Wine's builtin ones: the device copies
 # them again; keep only files that the installers replaced (native).
 python3 - "$R" "$P" "$A/common_dlls.json" <<'PY' | tee -a "$LOG"
@@ -231,25 +252,4 @@ rm -rf "$P/drive_c/windows/temp/"* "$P/drive_c/users/xuser/AppData/Local/Temp/"*
 ( cd $R/home/xuser && tar -cf - .wine | zstd -19 -T0 -q -o "$A/container_pattern.tzst.new" -f )
 mv "$A/container_pattern.tzst.new" "$A/container_pattern.tzst"
 ls -la "$A/container_pattern.tzst" | tee -a "$LOG"
-# Smoke test of the USB bridge: wineusb.sys must load and connect to the
-# app's socket (here a python stand-in), as on the device.
-if [ -f "$P/drive_c/windows/system32/drivers/wineusb.sys" ]; then
-  python3 - > /tmp/usbtest.out 2>&1 <<'PY' &
-import socket, sys
-s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-s.bind("\0winlator.usb.citest"); s.listen(1); s.settimeout(240)
-try:
-    c, _ = s.accept(); print("WINEUSB CONNECTED")
-except Exception as e:
-    print("no connection:", e)
-PY
-  sleep 1
-  "$W" reg query 'HKLM\System\CurrentControlSet\Services\wineusb' 2>&1 | tee -a "$LOG"
-  "$WS" -w
-  WINLATOR_USB_SOCKET=winlator.usb.citest WINEDEBUG=err+all,warn+module,+wineusb,+loaddll,+service,+winedevice,+plugplay timeout 200 "$W" cmd /c "ping -n 30 127.0.0.1 >nul" > /tmp/usbwine.log 2>&1
-  timeout 60 "$WS" -w || "$WS" -k
-  wait $!
-  log "   USB bridge test: $(cat /tmp/usbtest.out)"
-  grep -iE "usb|libusb|winedevice|service_start|start_service|err:" /tmp/usbwine.log | grep -v "fixme:service:scmdatabase_autostart" | head -60 | tee -a "$LOG"
-fi
 log "DONE"

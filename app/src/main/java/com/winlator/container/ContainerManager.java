@@ -241,6 +241,9 @@ public class ContainerManager {
         for (int i = 0; i < dlnames.length(); i++) {
             String dlname = dlnames.getString(i);
             File dstFile = new File(containerDir, ".wine/drive_c/windows/"+dstName+"/"+dlname);
+            // The pattern ships native DLLs installed by the Windows 8 requirements
+            // (VC++, DirectX, .NET): never replace them with Wine's builtin ones.
+            if (dstFile.isFile()) continue;
             FileUtils.copy(new File(srcDir, dlname), dstFile);
         }
     }

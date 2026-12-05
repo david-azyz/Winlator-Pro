@@ -45,14 +45,14 @@ wexec() { # name timeout cmd...
   log "== $name"
   local t0=$(date +%s)
   timeout "$to" "$W" "$@" >>"$LOG" 2>&1; local rc=$?
-  "$WS" -w
+  if ! timeout 120 "$WS" -w; then log "   (killing leftover wine processes)"; "$WS" -k; sleep 2; fi
   log "   $name -> rc=$rc ($(( $(date +%s)-t0 ))s)"
   return $rc
 }
 reg() { "$W" reg "$@" >>"$LOG" 2>&1; }
 
 for i in 1 2 3; do
-  wexec wineboot_$i 900 wineboot -u
+  wexec wineboot_$i 300 wineboot -u
   log "   system32 files: $(ls "$P/drive_c/windows/system32" | wc -l), kernel32: $(ls "$P/drive_c/windows/system32/kernel32.dll" 2>&1)"
   [ -f "$P/drive_c/windows/system32/kernel32.dll" ] && break
   sleep 3
@@ -64,27 +64,27 @@ fi
 
 wexec winver_win7 300 winecfg -v win7
 
-wexec vc2005_x86 900 "$K\\vc2005_x86.exe" /Q
-wexec vc2005_x64 900 "$K\\vc2005_x64.exe" /Q
-wexec vc2008_x86 900 "$K\\vc2008_x86.exe" /q
-wexec vc2008_x64 900 "$K\\vc2008_x64.exe" /q
-wexec vc2010_x86 900 "$K\\vc2010_x86.exe" /q /norestart
-wexec vc2010_x64 900 "$K\\vc2010_x64.exe" /q /norestart
-wexec vc2012_x86 900 "$K\\vc2012_x86.exe" /install /quiet /norestart
-wexec vc2012_x64 900 "$K\\vc2012_x64.exe" /install /quiet /norestart
-wexec vc2013_x86 900 "$K\\vc2013_x86.exe" /install /quiet /norestart
-wexec vc2013_x64 900 "$K\\vc2013_x64.exe" /install /quiet /norestart
-wexec vc2022_x86 900 "$K\\vc2022_x86.exe" /install /quiet /norestart
-wexec vc2022_x64 900 "$K\\vc2022_x64.exe" /install /quiet /norestart
+wexec vc2005_x86 300 "$K\\vc2005_x86.exe" /Q
+wexec vc2005_x64 300 "$K\\vc2005_x64.exe" /Q
+wexec vc2008_x86 300 "$K\\vc2008_x86.exe" /q
+wexec vc2008_x64 300 "$K\\vc2008_x64.exe" /q
+wexec vc2010_x86 300 "$K\\vc2010_x86.exe" /q /norestart
+wexec vc2010_x64 300 "$K\\vc2010_x64.exe" /q /norestart
+wexec vc2012_x86 300 "$K\\vc2012_x86.exe" /install /quiet /norestart
+wexec vc2012_x64 300 "$K\\vc2012_x64.exe" /install /quiet /norestart
+wexec vc2013_x86 300 "$K\\vc2013_x86.exe" /install /quiet /norestart
+wexec vc2013_x64 300 "$K\\vc2013_x64.exe" /install /quiet /norestart
+wexec vc2022_x86 300 "$K\\vc2022_x86.exe" /install /quiet /norestart
+wexec vc2022_x64 300 "$K\\vc2022_x64.exe" /install /quiet /norestart
 
 mkdir -p "$P/drive_c/dxtmp"
-wexec directx_extract 900 "$K\\directx_jun2010.exe" /Q '/T:C:\dxtmp'
-wexec directx_setup 1800 'C:\dxtmp\DXSETUP.exe' /silent
+wexec directx_extract 300 "$K\\directx_jun2010.exe" /Q '/T:C:\dxtmp'
+wexec directx_setup 600 'C:\dxtmp\DXSETUP.exe' /silent
 rm -rf "$P/drive_c/dxtmp"
 
 # .NET 4.8: real CLR instead of Wine Mono
 reg add 'HKCU\Software\Wine\DllOverrides' /v mscoree /t REG_SZ /d native /f
-wexec dotnet48 3600 "$K\\ndp48.exe" /q /norestart
+wexec dotnet48 2400 "$K\\ndp48.exe" /q /norestart
 NETOK=0
 [ -f "$P/drive_c/windows/Microsoft.NET/Framework64/v4.0.30319/clr.dll" ] && \
 [ -f "$P/drive_c/windows/Microsoft.NET/Framework/v4.0.30319/clr.dll" ] && NETOK=1
@@ -95,7 +95,7 @@ log ".NET 4.8 installed: $NETOK"
 wexec winver_win81 300 winecfg -v win81
 "$W" reg query 'HKLM\Software\Microsoft\Windows NT\CurrentVersion' /v ProductName | tee -a "$LOG"
 for d in 'C:\Temp' 'C:\Users\Public\Documents'; do "$W" cmd /c mkdir "$d" >/dev/null 2>&1; done
-"$WS" -w; "$WS" -k 2>/dev/null; sleep 2
+timeout 120 "$WS" -w; "$WS" -k 2>/dev/null; sleep 2
 
 # report
 log "== VC++ runtimes in system32 / syswow64:"

@@ -48,6 +48,15 @@ jobs:
           docker run --rm -v "$PWD:/src" -w /src debian:bookworm bash tools/usbbridge/build_wineusb.sh /src/out-usb
           python3 tools/usbbridge/add_to_rootfs_patches.py app/src/main/assets out-usb
 
+      # Network-enumeration robustness fix for Wine's iphlpapi: on Android some
+      # per-family network tables are not exposed, and upstream Wine aborts (and
+      # crashes the caller) instead of listing what it can read, like Windows
+      # does. Rebuilt iphlpapi.dll (i386+x86_64) overlaid into the rootfs.
+      - name: Build iphlpapi network fix
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src debian:bookworm bash tools/winefix/build_iphlpapi.sh /src/out-iphlpapi
+          python3 tools/winefix/add_iphlpapi_to_rootfs_patches.py app/src/main/assets out-iphlpapi
+
       # Windows requirements: the official Microsoft VC++ 2005-2022 and DirectX
       # (June 2010) installers and Wine Mono (.NET) run with the rootfs Wine
       # (x86_64, native on the runner) and are baked into the container
@@ -146,4 +155,4 @@ jobs:
           gh release create "$TAG" out/Winlator-Pro.apk out/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Winlator Pro - build ${GITHUB_RUN_NUMBER}" \
-            --notes "Winlator Pro: copia do Winlator com portas COM, instala ao lado do Winlator normal. Conteineres novos ja vem com .NET Framework 4.8 da Microsoft (Wine Mono de reserva), Visual C++ 2005-2022 e DirectX (junho 2010) instalados, e com a ponte USB para drivers do Windows. Testado em ARM64 com Box64 antes de publicar. Commit ${GITHUB_SHA::7}. Baixe o arquivo Winlator-Pro.apk."
+            --notes "Winlator Pro: copia do Winlator com portas COM, instala ao lado do Winlator normal. Conteineres novos ja vem com .NET Framework 4.8 da Microsoft (Wine Mono de reserva), Visual C++ 2005-2022 e DirectX (junho 2010) instalados, e com a ponte USB para drivers do Windows. Esta versao inclui a correcao de rede do Wine (iphlpapi): programas que consultam as placas de rede nao travam mais, o que ajuda programas com licenca por MAC. Testado em ARM64 com Box64 antes de publicar (inclui teste de rede). Commit ${GITHUB_SHA::7}. Baixe o arquivo Winlator-Pro.apk."

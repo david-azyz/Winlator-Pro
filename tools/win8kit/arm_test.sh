@@ -28,6 +28,14 @@ PY
 file $R/usr/local/bin/box64 | tee -a "$LOG"
 ls -la "$P/drive_c/windows/system32/mscoree.dll" "$P/drive_c/windows/syswow64/mscoree.dll" | tee -a "$LOG"
 
+cat > /tmp/nettest_net.cs <<'CS'
+using System; using System.IO; using System.Net.NetworkInformation;
+class N { static void Main() {
+  // GetAllNetworkInterfaces() -> GetAdaptersAddresses: this crashed the whole
+  // process before the iphlpapi fix when a per-family table was missing.
+  int n = 0; try { n = NetworkInterface.GetAllNetworkInterfaces().Length; } catch {}
+  File.WriteAllText(@"C:\netif_ok.txt", "OK interfaces=" + n); } }
+CS
 cat > /tmp/nettest.cs <<'CS'
 using System; using System.IO; using System.Windows.Forms;
 class T { [STAThread] static void Main() {
@@ -38,6 +46,7 @@ class T { [STAThread] static void Main() {
   f.Load += (s, e) => t.Start(); Application.Run(f); } }
 CS
 mkdir -p "$P/drive_c/nettest"
+mcs -nologo -out:"$P/drive_c/nettest/netif.exe" /tmp/nettest_net.cs
 mcs -nologo -target:winexe -r:System.Windows.Forms.dll -out:"$P/drive_c/nettest/nettest.exe" /tmp/nettest.cs
 cp "$P/drive_c/nettest/nettest.exe" "$P/drive_c/nettest/monotest.exe"
 mcs -nologo -target:winexe -platform:x86 -r:System.Windows.Forms.dll -out:"$P/drive_c/nettest/nettest32.exe" /tmp/nettest.cs
@@ -79,5 +88,12 @@ bw set_fallback 300 reg add 'HKCU\Software\Wine\AppDefaults\monotest.exe\DllOver
 bw set_fallback32 300 reg add 'HKCU\Software\Wine\AppDefaults\monotest32.exe\DllOverrides' /v mscoree /t REG_SZ /d builtin /f
 at monotest.exe "OK WineMono"
 at monotest32.exe "OK WineMono"
+
+# Network-enumeration fix: GetAllNetworkInterfaces must not crash the process.
+bw netif 900 "C:\\nettest\\netif.exe"
+NETIF=$(cat "$P/drive_c/netif_ok.txt" 2>/dev/null || echo FAILED)
+log "RESULT netif (Box64): $NETIF"
+case "$NETIF" in "OK interfaces="*) ;; *) FAIL=1;; esac
+
 echo "----- log -----"; grep -v "^\[armtest\]" "$LOG" | grep -vE "fixme:" | tail -150
 exit $FAIL

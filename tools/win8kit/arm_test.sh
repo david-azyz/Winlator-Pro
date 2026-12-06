@@ -82,8 +82,8 @@ at() { # exe expected
   log "RESULT $1 (Box64): $r"
   case "$r" in "$2"*) ;; *) FAIL=1;; esac
 }
-at nettest.exe "OK MicrosoftNET"
-at nettest32.exe "OK MicrosoftNET"
+at nettest.exe "OK WineMono"
+at nettest32.exe "OK WineMono"
 bw set_fallback 300 reg add 'HKCU\Software\Wine\AppDefaults\monotest.exe\DllOverrides' /v mscoree /t REG_SZ /d builtin /f
 bw set_fallback32 300 reg add 'HKCU\Software\Wine\AppDefaults\monotest32.exe\DllOverrides' /v mscoree /t REG_SZ /d builtin /f
 at monotest.exe "OK WineMono"

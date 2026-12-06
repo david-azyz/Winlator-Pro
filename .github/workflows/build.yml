@@ -117,8 +117,8 @@ jobs:
           retention-days: 30
 
   # Same CPU path as the phone: ARM64 + the app's Box64 + the rootfs Wine.
-  # .NET programs (32/64-bit, Microsoft .NET 4.8 and the Wine Mono fallback)
-  # must start, otherwise nothing is published.
+  # .NET programs (32/64-bit, on Wine Mono) and the network test
+  # must pass, otherwise nothing is published.
   armtest:
     needs: build
     runs-on: ubuntu-24.04-arm
@@ -155,4 +155,4 @@ jobs:
           gh release create "$TAG" out/Winlator-Pro.apk out/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Winlator Pro - build ${GITHUB_RUN_NUMBER}" \
-            --notes "Winlator Pro: copia do Winlator com portas COM, instala ao lado do Winlator normal. Conteineres novos ja vem com .NET Framework 4.8 da Microsoft (Wine Mono de reserva), Visual C++ 2005-2022 e DirectX (junho 2010) instalados, e com a ponte USB para drivers do Windows. Esta versao inclui a correcao de rede do Wine (iphlpapi): programas que consultam as placas de rede nao travam mais, o que ajuda programas com licenca por MAC. Testado em ARM64 com Box64 antes de publicar (inclui teste de rede). Commit ${GITHUB_SHA::7}. Baixe o arquivo Winlator-Pro.apk."
+            --notes "Winlator Pro: copia do Winlator com portas COM, instala ao lado do Winlator normal. Conteineres novos ja vem com o .NET original do Winlator (Wine Mono, instalado de verdade, sem pedir download), Visual C++ 2005-2022 e DirectX (junho 2010) instalados, e com a ponte USB para drivers do Windows. Esta versao inclui a correcao de rede do Wine (iphlpapi): programas que consultam as placas de rede nao travam mais, o que ajuda programas com licenca por MAC. Testado em ARM64 com Box64 antes de publicar (inclui teste de rede). Commit ${GITHUB_SHA::7}. Baixe o arquivo Winlator-Pro.apk."
